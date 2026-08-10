@@ -1,0 +1,112 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Paleta do design "Navegação, app & favicon" (pacote de ícones kawaii).
+ * Cores-assinatura: #C95F81 (rosa principal), #FDF6F8 (creme rosado),
+ * #E9A6B8 (rosa claro), #A84665 (rosa profundo dos traços do gatinho).
+ *
+ * Os tokens `-texto` são as versões que passam contraste AA (4,5:1) como
+ * texto pequeno. O rosa principal do design é lindo em preenchimento, mas
+ * fica em 3,6:1 sobre o creme — por isso texto e ícones pequenos usam o
+ * rosa profundo (#A84665) que o próprio designer já usou no gatinho.
+ */
+:root {
+  --bg: #fdf6f8;
+  --surface: #ffffff;
+  --surface-alt: #fbebf0;
+  --border: #f0d9e1;
+  --primary: #c95f81;
+  --primary-soft: #f7dce5;
+  --primary-claro: #e9a6b8;
+  --text: #5c3540;
+  --text-corpo: #7a4a58;
+  --text-muted: #89626e;
+  --ok: #7fa98d;
+  --warn: #d9994e;
+  --danger: #be4e66;
+  --accent: #b49ac8;
+
+  --primary-texto: #a44463;
+  --ok-texto: #4e755b;
+  --warn-texto: #966020;
+  --danger-texto: #b7435c;
+}
+
+.dark {
+  --bg: #241a1e;
+  --surface: #302329;
+  --surface-alt: #3c2c33;
+  --border: #4a373f;
+  --primary: #e9a6b8;
+  --primary-soft: #4a373f;
+  --primary-claro: #e9a6b8;
+  --text: #f7ebef;
+  --text-corpo: #e4cdd5;
+  --text-muted: #b492a0;
+  --ok: #7fa98d;
+  --warn: #d9994e;
+  --danger: #be4e66;
+  --accent: #b49ac8;
+
+  /* no escuro o rosa claro do design já passa AA como texto; só --danger precisa clarear */
+  --primary-texto: #e9a6b8;
+  --ok-texto: #7fa98d;
+  --warn-texto: #d9994e;
+  --danger-texto: #d18192;
+}
+
+@font-face {
+  font-family: 'Nunito';
+  src: url('/fonts/nunito-variable.woff2') format('woff2');
+  font-weight: 400 800;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('/fonts/jetbrains-mono-variable.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-bg font-body antialiased;
+    color: var(--text-corpo);
+  }
+
+  h1,
+  h2 {
+    color: var(--text);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+
+  * {
+    @apply border-border;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

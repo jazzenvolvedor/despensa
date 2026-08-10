@@ -1,0 +1,229 @@
+import { useRef, useState, type ChangeEvent } from 'react'
+import { Botao } from '@/components/ui/Botao'
+import { Cartao } from '@/components/ui/Cartao'
+import { Contador } from '@/components/ui/Contador'
+import { baixarArquivo, exportarBackup, importarBackup } from '@/lib/backup'
+import { gerarCsvHistorico } from '@/lib/csv'
+import { useConfigStore, type Tema } from '@/store/useConfigStore'
+import { useDespensaStore } from '@/store/useDespensaStore'
+import { useUiStore } from '@/store/useUiStore'
+
+const OPCOES_TEMA: { valor: Tema; rotulo: string }[] = [
+  { valor: 'claro', rotulo: 'Claro' },
+  { valor: 'escuro', rotulo: 'Escuro' },
+  { valor: 'sistema', rotulo: 'Sistema' },
+]
+
+export default function AjustesScreen() {
+  const leadTimeDias = useConfigStore((s) => s.leadTimeDias)
+  const diasDeSeguranca = useConfigStore((s) => s.diasDeSeguranca)
+  const horizonteCompra = useConfigStore((s) => s.horizonteCompra)
+  const categorias = useConfigStore((s) => s.categorias)
+  const locais = useConfigStore((s) => s.locais)
+  const tema = useConfigStore((s) => s.tema)
+
+  const definirLeadTimeDias = useConfigStore((s) => s.definirLeadTimeDias)
+  const definirDiasDeSeguranca = useConfigStore((s) => s.definirDiasDeSeguranca)
+  const definirHorizonteCompra = useConfigStore((s) => s.definirHorizonteCompra)
+  const definirTema = useConfigStore((s) => s.definirTema)
+  const adicionarCategoria = useConfigStore((s) => s.adicionarCategoria)
+  const removerCategoria = useConfigStore((s) => s.removerCategoria)
+  const adicionarLocal = useConfigStore((s) => s.adicionarLocal)
+  const removerLocal = useConfigStore((s) => s.removerLocal)
+
+  const hidratar = useDespensaStore((s) => s.hidratar)
+  const apagarTodosOsDados = useDespensaStore((s) => s.apagarTodosOsDados)
+  const mostrarToast = useUiStore((s) => s.mostrarToast)
+
+  const [novaCategoria, setNovaCategoria] = useState('')
+  const [novoLocal, setNovoLocal] = useState('')
+  const inputArquivoRef = useRef<HTMLInputElement>(null)
+
+  async function aoExportarBackup() {
+    const backup = await exportarBackup()
+    baixarArquivo(
+      JSON.stringify(backup, null, 2),
+      `despensa-backup-${new Date().toISOString().slice(0, 10)}.json`,
+      'application/json',
+    )
+    mostrarToast('Backup exportado')
+  }
+
+  async function aoApagarTudo() {
+    const confirmado = window.confirm(
+      'Apagar todos os produtos e todo o histórico deste dispositivo? Essa ação não pode ser desfeita.',
+    )
+    if (!confirmado) return
+
+    await apagarTodosOsDados()
+    mostrarToast('Dados apagados')
+  }
+
+  async function aoExportarCsv() {
+    const csv = await gerarCsvHistorico()
+    baixarArquivo(csv, `despensa-historico-${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv;charset=utf-8')
+    mostrarToast('Histórico exportado')
+  }
+
+  async function aoSelecionarArquivoImportacao(e: ChangeEvent<HTMLInputElement>) {
+    const arquivo = e.target.files?.[0]
+    e.target.value = ''
+    if (!arquivo) return
+
+    const confirmado = window.confirm('Importar este backup substitui todos os dados atuais do app. Continuar?')
+    if (!confirmado) return
+
+    try {
+      await importarBackup(arquivo)
+      await hidratar()
+      mostrarToast('Backup importado')
+    } catch {
+      mostrarToast('Não foi possível importar este arquivo', 'erro')
+    }
+  }
+
+  function aoAdicionarCategoria() {
+    const nome = novaCategoria.trim()
+    if (!nome) return
+    adicionarCategoria(nome)
+    setNovaCategoria('')
+  }
+
+  function aoAdicionarLocal() {
+    const nome = novoLocal.trim()
+    if (!nome) return
+    adicionarLocal(nome)
+    setNovoLocal('')
+  }
+
+  return (
+    <div className="flex flex-col gap-4 p-4 pb-8">
+      <Cartao className="flex flex-col gap-4">
+        <p className="font-body text-sm font-bold text-text">Previsão</p>
+        <CampoNumerico rotulo="Lead time (dias até a compra chegar)" valor={leadTimeDias} onAlterar={definirLeadTimeDias} />
+        <CampoNumerico rotulo="Dias de segurança" valor={diasDeSeguranca} onAlterar={definirDiasDeSeguranca} />
+        <CampoNumerico rotulo="Horizonte da lista de compras" valor={horizonteCompra} onAlterar={definirHorizonteCompra} />
+      </Cartao>
+
+      <Cartao className="flex flex-col gap-3">
+        <p className="font-body text-sm font-bold text-text">Tema</p>
+        <div className="flex gap-2">
+          {OPCOES_TEMA.map((opcao) => (
+            <Botao
+              key={opcao.valor}
+              tamanho="sm"
+              variante={tema === opcao.valor ? 'primary' : 'secondary'}
+              onClick={() => definirTema(opcao.valor)}
+            >
+              {opcao.rotulo}
+            </Botao>
+          ))}
+        </div>
+      </Cartao>
+
+      <Cartao className="flex flex-col gap-3">
+        <p className="font-body text-sm font-bold text-text">Categorias</p>
+        <ListaEditavel itens={categorias} onRemover={removerCategoria} />
+        <FormularioAdicionar valor={novaCategoria} onAlterar={setNovaCategoria} onAdicionar={aoAdicionarCategoria} placeholder="Nova categoria" />
+      </Cartao>
+
+      <Cartao className="flex flex-col gap-3">
+        <p className="font-body text-sm font-bold text-text">Locais</p>
+        <ListaEditavel itens={locais} onRemover={removerLocal} />
+        <FormularioAdicionar valor={novoLocal} onAlterar={setNovoLocal} onAdicionar={aoAdicionarLocal} placeholder="Novo local" />
+      </Cartao>
+
+      <Cartao className="flex flex-col gap-3">
+        <p className="font-body text-sm font-bold text-text">Dados</p>
+        <Botao variante="secondary" onClick={aoExportarBackup}>
+          Exportar backup (JSON)
+        </Botao>
+        <Botao variante="secondary" onClick={() => inputArquivoRef.current?.click()}>
+          Importar backup (JSON)
+        </Botao>
+        <input
+          ref={inputArquivoRef}
+          type="file"
+          accept="application/json"
+          className="hidden"
+          onChange={aoSelecionarArquivoImportacao}
+        />
+        <Botao variante="secondary" onClick={aoExportarCsv}>
+          Exportar histórico (CSV)
+        </Botao>
+      </Cartao>
+
+      <Cartao className="flex flex-col gap-3">
+        <p className="font-body text-sm font-bold text-text">Recomeçar do zero</p>
+        <p className="font-body text-xs text-text-muted">
+          Apaga todos os produtos, lotes, compras e histórico deste dispositivo. Suas categorias, locais e preferências
+          continuam. Não dá para desfazer — exporte um backup antes se quiser guardar.
+        </p>
+        <Botao variante="danger" onClick={aoApagarTudo}>
+          Apagar todos os dados
+        </Botao>
+      </Cartao>
+    </div>
+  )
+}
+
+function CampoNumerico({ rotulo, valor, onAlterar }: { rotulo: string; valor: number; onAlterar: (valor: number) => void }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <label className="font-body text-sm text-text-muted">{rotulo}</label>
+      <Contador valor={valor} unidade="dias" onAlterar={onAlterar} />
+    </div>
+  )
+}
+
+function ListaEditavel({ itens, onRemover }: { itens: string[]; onRemover: (item: string) => void }) {
+  if (itens.length === 0) return <p className="font-body text-xs text-text-muted">Nenhum ainda.</p>
+
+  return (
+    <div className="flex flex-wrap gap-2">
+      {itens.map((item) => (
+        <span
+          key={item}
+          className="inline-flex min-h-11 items-center gap-1 rounded-chip bg-surface-alt py-1 pl-3 pr-1 font-body text-xs text-text-muted"
+        >
+          {item}
+          <button
+            type="button"
+            aria-label={`Remover ${item}`}
+            onClick={() => onRemover(item)}
+            className="flex h-11 w-11 items-center justify-center text-sm text-text-muted hover:text-danger-texto"
+          >
+            ×
+          </button>
+        </span>
+      ))}
+    </div>
+  )
+}
+
+interface FormularioAdicionarProps {
+  valor: string
+  onAlterar: (valor: string) => void
+  onAdicionar: () => void
+  placeholder: string
+}
+
+function FormularioAdicionar({ valor, onAlterar, onAdicionar, placeholder }: FormularioAdicionarProps) {
+  return (
+    <div className="flex gap-2">
+      <input
+        type="text"
+        value={valor}
+        onChange={(e) => onAlterar(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') onAdicionar()
+        }}
+        placeholder={placeholder}
+        className="h-11 flex-1 rounded-button border border-border bg-surface px-3 font-body text-sm text-text placeholder:text-text-muted"
+      />
+      <Botao tamanho="sm" onClick={onAdicionar}>
+        Adicionar
+      </Botao>
+    </div>
+  )
+}
