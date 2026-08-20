@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Botao } from '@/components/ui/Botao'
 import { Modal } from '@/components/ui/Modal'
 import { Selecao } from '@/components/ui/Selecao'
+import { formatarNumero } from '@/lib/format'
 import { useConfigStore } from '@/store/useConfigStore'
 import { useDespensaStore } from '@/store/useDespensaStore'
 import { useUiStore } from '@/store/useUiStore'
@@ -17,8 +18,36 @@ const OPCOES_UNIDADE: { valor: Unidade; rotulo: string }[] = [
   { valor: 'pacote', rotulo: 'Pacote' },
 ]
 
+/** Unidades onde "um item" já É a embalagem — não faz sentido perguntar um tamanho separado. */
+const UNIDADES_DE_CONTAGEM: Unidade[] = ['un', 'rolo', 'pacote']
+
 function paraNumero(texto: string): number {
   return Number(texto.trim().replace(',', '.'))
+}
+
+/**
+ * `tamanhoEmbalagem` não é mais perguntado no formulário — é inferido e só
+ * usado internamente pelo motor de métricas (sugestão de compra, custo
+ * mensal). Para unidades de contagem, cada item já é "uma embalagem"; para
+ * peso/volume, usamos o maior item informado como referência de embalagem.
+ */
+function derivarTamanhoEmbalagem(unidade: Unidade, quantidades: number[]): number {
+  if (UNIDADES_DE_CONTAGEM.includes(unidade)) return 1
+  const maior = Math.max(0, ...quantidades)
+  return maior > 0 ? maior : 1
+}
+
+interface LinhaItem {
+  /** chave estável só para o React — não é o id do lote */
+  chave: string
+  quantidade: string
+  marca: string
+  /** yyyy-mm-dd ou '' */
+  validade: string
+}
+
+function novaLinhaVazia(): LinhaItem {
+  return { chave: crypto.randomUUID(), quantidade: '', marca: '', validade: '' }
 }
 
 interface ProdutoFormModalProps {
@@ -31,8 +60,10 @@ interface ProdutoFormModalProps {
 export function ProdutoFormModal({ aberto, onFechar, produtoExistente }: ProdutoFormModalProps) {
   const categorias = useConfigStore((s) => s.categorias)
   const locais = useConfigStore((s) => s.locais)
+  const todosOsLotes = useDespensaStore((s) => s.lotes)
   const criarProduto = useDespensaStore((s) => s.criarProduto)
   const atualizarProduto = useDespensaStore((s) => s.atualizarProduto)
+  const substituirLotesDoProduto = useDespensaStore((s) => s.substituirLotesDoProduto)
   const mostrarToast = useUiStore((s) => s.mostrarToast)
 
   const ehEdicao = produtoExistente !== undefined
@@ -41,29 +72,56 @@ export function ProdutoFormModal({ aberto, onFechar, produtoExistente }: Produto
   const [categoria, setCategoria] = useState(produtoExistente?.categoria ?? categorias[0] ?? '')
   const [local, setLocal] = useState(produtoExistente?.local ?? locais[0] ?? '')
   const [unidade, setUnidade] = useState<Unidade>(produtoExistente?.unidade ?? 'un')
-  const [tamanhoEmbalagem, setTamanhoEmbalagem] = useState(
-    produtoExistente ? String(produtoExistente.tamanhoEmbalagem) : '',
-  )
-  const [quantidadeAtual, setQuantidadeAtual] = useState(String(produtoExistente?.quantidadeAtual ?? '0'))
+  const [perecivel, setPerecivel] = useState(produtoExistente?.perecivel ?? false)
   const [estoqueMinimoManual, setEstoqueMinimoManual] = useState(
     produtoExistente?.estoqueMinimoManual !== undefined ? String(produtoExistente.estoqueMinimoManual) : '',
   )
   const [precoMedio, setPrecoMedio] = useState(
     produtoExistente?.precoMedio !== undefined ? String(produtoExistente.precoMedio) : '',
   )
-  const [marcaPreferida, setMarcaPreferida] = useState(produtoExistente?.marcaPreferida ?? '')
-  const [perecivel, setPerecivel] = useState(produtoExistente?.perecivel ?? false)
   const [enviando, setEnviando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
+
+  // computado uma única vez, na abertura do modal (ele desmonta ao fechar) —
+  // parte dos lotes já existentes do produto, ou de uma linha simples com a
+  // quantidade atual quando ainda não há lotes.
+  const [linhas, setLinhas] = useState<LinhaItem[]>(() => {
+    if (!produtoExistente) return [novaLinhaVazia()]
+
+    const lotesDoProduto = Object.values(todosOsLotes).filter((l) => l.produtoId === produtoExistente.id)
+    if (lotesDoProduto.length === 0) {
+      return [{ chave: crypto.randomUUID(), quantidade: String(produtoExistente.quantidadeAtual), marca: '', validade: '' }]
+    }
+    return lotesDoProduto.map((l) => ({
+      chave: l.id,
+      quantidade: String(l.quantidade),
+      marca: l.marca ?? '',
+      validade: l.validade ?? '',
+    }))
+  })
+
+  function atualizarLinha(chave: string, patch: Partial<LinhaItem>) {
+    setLinhas((atual) => atual.map((l) => (l.chave === chave ? { ...l, ...patch } : l)))
+  }
+
+  function adicionarLinha() {
+    setLinhas((atual) => [...atual, novaLinhaVazia()])
+  }
+
+  function removerLinha(chave: string) {
+    setLinhas((atual) => (atual.length > 1 ? atual.filter((l) => l.chave !== chave) : atual))
+  }
+
+  const totalQuantidade = linhas.reduce((soma, l) => {
+    const n = paraNumero(l.quantidade)
+    return soma + (Number.isFinite(n) && n > 0 ? n : 0)
+  }, 0)
 
   async function aoSubmeter(e: FormEvent) {
     e.preventDefault()
     setErro(null)
 
     const nomeAparado = nome.trim()
-    const tamanho = paraNumero(tamanhoEmbalagem)
-    const quantidade = paraNumero(quantidadeAtual)
-
     if (!nomeAparado) {
       setErro('Dê um nome ao produto.')
       return
@@ -72,13 +130,22 @@ export function ProdutoFormModal({ aberto, onFechar, produtoExistente }: Produto
       setErro('Escolha categoria e local.')
       return
     }
-    if (!Number.isFinite(tamanho) || tamanho <= 0) {
-      setErro('O tamanho da embalagem precisa ser maior que zero.')
-      return
-    }
-    if (!Number.isFinite(quantidade) || quantidade < 0) {
-      setErro('A quantidade atual não pode ser negativa.')
-      return
+
+    const itens: { quantidade: number; marca?: string; validade?: string }[] = []
+    for (const linha of linhas) {
+      const texto = linha.quantidade.trim()
+      if (texto === '') continue
+      const quantidade = paraNumero(texto)
+      if (!Number.isFinite(quantidade) || quantidade < 0) {
+        setErro('Cada quantidade precisa ser um número válido.')
+        return
+      }
+      if (quantidade === 0) continue
+      itens.push({
+        quantidade,
+        marca: linha.marca.trim() || undefined,
+        validade: perecivel && linha.validade ? linha.validade : undefined,
+      })
     }
 
     const estoqueMinimoTexto = estoqueMinimoManual.trim()
@@ -95,26 +162,25 @@ export function ProdutoFormModal({ aberto, onFechar, produtoExistente }: Produto
       return
     }
 
-    const dados = {
-      nome: nomeAparado,
-      categoria,
-      local,
-      unidade,
-      tamanhoEmbalagem: tamanho,
-      quantidadeAtual: quantidade,
-      estoqueMinimoManual: estoqueMinimo,
-      precoMedio: preco,
-      marcaPreferida: marcaPreferida.trim() || undefined,
-      perecivel,
-    }
+    const quantidadeTotal = itens.reduce((soma, i) => soma + i.quantidade, 0)
+    // um item "simples" sozinho (sem marca nem validade) não precisa virar um lote de verdade
+    const precisaDeLotes = itens.length > 1 || itens.some((i) => i.marca !== undefined || i.validade !== undefined)
+
+    const metadados = { nome: nomeAparado, categoria, local, unidade, estoqueMinimoManual: estoqueMinimo, precoMedio: preco, perecivel }
 
     setEnviando(true)
     try {
       if (ehEdicao) {
-        await atualizarProduto(produtoExistente.id, dados)
+        await atualizarProduto(produtoExistente.id, { ...metadados, quantidadeAtual: quantidadeTotal })
+        await substituirLotesDoProduto(produtoExistente.id, precisaDeLotes ? itens : [])
         mostrarToast('Produto atualizado')
       } else {
-        await criarProduto(dados)
+        const tamanhoEmbalagem = derivarTamanhoEmbalagem(
+          unidade,
+          itens.map((i) => i.quantidade),
+        )
+        const novoProduto = await criarProduto({ ...metadados, tamanhoEmbalagem, quantidadeAtual: quantidadeTotal })
+        if (precisaDeLotes) await substituirLotesDoProduto(novoProduto.id, itens)
         mostrarToast('Produto criado')
       }
       onFechar()
@@ -138,37 +204,12 @@ export function ProdutoFormModal({ aberto, onFechar, produtoExistente }: Produto
           <Selecao rotulo="Local" valor={local} onAlterar={setLocal} opcoes={locais.map((l) => ({ valor: l, rotulo: l }))} />
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <Selecao
-            rotulo="Unidade"
-            valor={unidade}
-            onAlterar={(v) => setUnidade(v as Unidade)}
-            opcoes={OPCOES_UNIDADE.map((o) => ({ valor: o.valor, rotulo: o.rotulo }))}
-          />
-          <CampoTexto
-            rotulo="Tamanho da embalagem"
-            valor={tamanhoEmbalagem}
-            onAlterar={setTamanhoEmbalagem}
-            placeholder="Ex.: 5"
-            inputMode="decimal"
-          />
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <CampoTexto rotulo="Quantidade atual" valor={quantidadeAtual} onAlterar={setQuantidadeAtual} inputMode="decimal" />
-          <CampoTexto
-            rotulo="Estoque mínimo"
-            valor={estoqueMinimoManual}
-            onAlterar={setEstoqueMinimoManual}
-            inputMode="decimal"
-            placeholder="Automático"
-          />
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <CampoTexto rotulo="Preço médio" valor={precoMedio} onAlterar={setPrecoMedio} inputMode="decimal" placeholder="R$" />
-          <CampoTexto rotulo="Marca preferida" valor={marcaPreferida} onAlterar={setMarcaPreferida} placeholder="Opcional" />
-        </div>
+        <Selecao
+          rotulo="Unidade"
+          valor={unidade}
+          onAlterar={(v) => setUnidade(v as Unidade)}
+          opcoes={OPCOES_UNIDADE.map((o) => ({ valor: o.valor, rotulo: o.rotulo }))}
+        />
 
         <label className="flex min-h-11 items-center gap-2 font-body text-sm text-text">
           <input
@@ -177,8 +218,79 @@ export function ProdutoFormModal({ aberto, onFechar, produtoExistente }: Produto
             onChange={(e) => setPerecivel(e.target.checked)}
             className="h-5 w-5 accent-primary"
           />
-          Perecível (controla validade por lote)
+          Controlar validade dos itens
         </label>
+
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <p className="font-body text-sm font-bold text-text">Itens</p>
+            <span className="font-mono text-xs tabular-nums text-text-muted">
+              Total: {formatarNumero(totalQuantidade)} {unidade}
+            </span>
+          </div>
+          <p className="-mt-1 font-body text-xs text-text-muted">
+            Tem de marcas diferentes? Adicione um item para cada uma.
+          </p>
+
+          {linhas.map((linha) => (
+            <div key={linha.chave} className="flex flex-col gap-2 rounded-button border border-border p-3">
+              <div className="flex items-start gap-2">
+                <div className="grid flex-1 grid-cols-2 gap-2">
+                  <CampoTexto
+                    rotulo="Quantidade"
+                    valor={linha.quantidade}
+                    onAlterar={(v) => atualizarLinha(linha.chave, { quantidade: v })}
+                    placeholder="0"
+                    inputMode="decimal"
+                  />
+                  <CampoTexto
+                    rotulo="Marca"
+                    valor={linha.marca}
+                    onAlterar={(v) => atualizarLinha(linha.chave, { marca: v })}
+                    placeholder="Opcional"
+                  />
+                </div>
+                {linhas.length > 1 && (
+                  <button
+                    type="button"
+                    aria-label="Remover item"
+                    onClick={() => removerLinha(linha.chave)}
+                    className="mt-6 flex h-11 w-11 shrink-0 items-center justify-center text-text-muted hover:text-danger-texto"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+
+              {perecivel && (
+                <label className="flex flex-col gap-1 font-body text-sm text-text-muted">
+                  Validade
+                  <input
+                    type="date"
+                    value={linha.validade}
+                    onChange={(e) => atualizarLinha(linha.chave, { validade: e.target.value })}
+                    className="h-11 rounded-button border border-border bg-surface px-3 font-body text-sm text-text"
+                  />
+                </label>
+              )}
+            </div>
+          ))}
+
+          <Botao type="button" variante="secondary" tamanho="sm" onClick={adicionarLinha}>
+            + Adicionar outro item
+          </Botao>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <CampoTexto rotulo="Preço médio" valor={precoMedio} onAlterar={setPrecoMedio} inputMode="decimal" placeholder="R$" />
+          <CampoTexto
+            rotulo="Estoque mínimo"
+            valor={estoqueMinimoManual}
+            onAlterar={setEstoqueMinimoManual}
+            inputMode="decimal"
+            placeholder="Automático"
+          />
+        </div>
 
         {erro && <p className="font-body text-xs text-danger-texto">{erro}</p>}
 

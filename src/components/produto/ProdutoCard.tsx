@@ -4,7 +4,7 @@ import { BarraDeProgresso } from '@/components/ui/BarraDeProgresso'
 import { Botao } from '@/components/ui/Botao'
 import { Cartao } from '@/components/ui/Cartao'
 import { fraseDePrevisao } from '@/lib/copy'
-import { diasAteVencer } from '@/lib/metrics'
+import { diasAteVencerMaisProximo } from '@/lib/metrics'
 import { useConfigStore } from '@/store/useConfigStore'
 import { useDespensaStore } from '@/store/useDespensaStore'
 import { useUiStore } from '@/store/useUiStore'
@@ -26,12 +26,9 @@ export function ProdutoCard({ item }: { item: ProdutoComPrevisao }) {
   const horizonteReferencia = leadTimeDias + diasDeSeguranca + horizonteCompra
 
   const lotes = useDespensaStore((s) => s.lotes)
-  const diasAteVencerMaisProximo = useMemo(() => {
-    const hoje = new Date()
-    const dias = Object.values(lotes)
-      .filter((l) => l.produtoId === produto.id)
-      .map((l) => diasAteVencer(l.validade, hoje))
-    return dias.length > 0 ? Math.min(...dias) : null
+  const diasAteVencer = useMemo(() => {
+    const lotesDoProduto = Object.values(lotes).filter((l) => l.produtoId === produto.id)
+    return diasAteVencerMaisProximo(lotesDoProduto, new Date())
   }, [lotes, produto.id])
 
   async function aoRegistrarUso(e: MouseEvent) {
@@ -63,7 +60,7 @@ export function ProdutoCard({ item }: { item: ProdutoComPrevisao }) {
         <div className="min-w-0">
           <p className="truncate font-body text-sm font-bold text-text">{produto.nome}</p>
           <p className="mt-0.5 font-mono text-xs tabular-nums text-text-muted">
-            {fraseDePrevisao(previsao, diasAteVencerMaisProximo)}
+            {fraseDePrevisao(previsao, diasAteVencer)}
           </p>
         </div>
         <EstadoBadge estado={previsao.estado} className="shrink-0" />

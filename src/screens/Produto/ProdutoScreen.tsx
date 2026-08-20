@@ -5,13 +5,11 @@ import { EstadoBadge } from '@/components/produto/EstadoBadge'
 import { ProdutoFormModal } from '@/components/produto/ProdutoFormModal'
 import { Botao } from '@/components/ui/Botao'
 import { Cartao } from '@/components/ui/Cartao'
-import { Contador } from '@/components/ui/Contador'
 import { useProdutosComputados } from '@/hooks/useProdutosComputados'
 import { fraseDePrevisao, ROTULO_CONFIANCA } from '@/lib/copy'
 import { formatarData, formatarMoeda, formatarNumero } from '@/lib/format'
-import { diasAteVencer, media } from '@/lib/metrics'
+import { diasAteVencerMaisProximo, media } from '@/lib/metrics'
 import { useDespensaStore } from '@/store/useDespensaStore'
-import { useUiStore } from '@/store/useUiStore'
 import type { TipoEventoConsumo } from '@/types/domain'
 
 const ROTULO_TIPO_EVENTO: Record<TipoEventoConsumo, string> = {
@@ -38,9 +36,6 @@ export default function ProdutoScreen() {
   const compras = useDespensaStore((s) => s.compras)
   const ciclos = useDespensaStore((s) => s.ciclos)
   const lotes = useDespensaStore((s) => s.lotes)
-  const ajustarQuantidade = useDespensaStore((s) => s.ajustarQuantidade)
-  const abrirNovaEmbalagem = useDespensaStore((s) => s.abrirNovaEmbalagem)
-  const mostrarToast = useUiStore((s) => s.mostrarToast)
   const [edicaoAberta, setEdicaoAberta] = useState(false)
 
   const lotesDoProduto = useMemo(() => Object.values(lotes).filter((l) => l.produtoId === id), [lotes, id])
@@ -85,13 +80,7 @@ export default function ProdutoScreen() {
   const { produto, previsao } = item
   const duracaoMedia = media(ciclosFechadosDoProduto.map((c) => c.duracaoDias))
   const dadosGrafico = ciclosFechadosDoProduto.map((c, indice) => ({ ciclo: `#${indice + 1}`, dias: c.duracaoDias }))
-  const diasAteVencerMaisProximo =
-    lotesDoProduto.length > 0 ? Math.min(...lotesDoProduto.map((l) => diasAteVencer(l.validade, new Date()))) : null
-
-  async function aoAbrirEmbalagem() {
-    await abrirNovaEmbalagem(produto.id)
-    mostrarToast('Nova embalagem registrada')
-  }
+  const proximaValidadeDias = diasAteVencerMaisProximo(lotesDoProduto, new Date())
 
   return (
     <div className="flex flex-col gap-4 p-4 pb-8">
@@ -119,7 +108,7 @@ export default function ProdutoScreen() {
       </div>
 
       <Cartao className="flex flex-col gap-1">
-        <p className="font-mono text-sm tabular-nums text-text">{fraseDePrevisao(previsao, diasAteVencerMaisProximo)}</p>
+        <p className="font-mono text-sm tabular-nums text-text">{fraseDePrevisao(previsao, proximaValidadeDias)}</p>
         <p className="font-body text-xs text-text-muted">{ROTULO_CONFIANCA[previsao.confianca]}</p>
       </Cartao>
 
@@ -141,13 +130,27 @@ export default function ProdutoScreen() {
         <Estatistica rotulo="Duração média do ciclo" valor={duracaoMedia !== null ? `${formatarNumero(duracaoMedia)} dias` : '—'} />
       </Cartao>
 
-      <Cartao className="flex flex-col gap-3">
-        <p className="font-body text-sm font-bold text-text">Ajustar estoque</p>
-        <Contador valor={produto.quantidadeAtual} unidade={produto.unidade} onAlterar={(q) => ajustarQuantidade(produto.id, q)} />
-        <Botao variante="secondary" onClick={aoAbrirEmbalagem}>
-          Abri uma nova embalagem
-        </Botao>
-      </Cartao>
+      {lotesDoProduto.length > 0 && (
+        <Cartao className="flex flex-col gap-2">
+          <p className="font-body text-sm font-bold text-text">Itens</p>
+          <ul className="flex flex-col gap-2">
+            {lotesDoProduto.map((lote) => (
+              <li key={lote.id} className="flex items-center justify-between gap-2 font-body text-sm text-text">
+                <span className="truncate">
+                  {formatarNumero(lote.quantidade)} {produto.unidade}
+                  {lote.marca && <span className="text-text-muted"> · {lote.marca}</span>}
+                </span>
+                {lote.validade && (
+                  <span className="shrink-0 font-mono text-xs tabular-nums text-text-muted">
+                    Vence {formatarData(lote.validade)}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+          <p className="font-body text-xs text-text-muted">Para adicionar, remover ou corrigir um item, toque em Editar.</p>
+        </Cartao>
+      )}
 
       {dadosGrafico.length > 0 && (
         <Cartao>

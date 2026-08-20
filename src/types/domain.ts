@@ -24,17 +24,23 @@ export interface Produto {
   estoqueMinimoManual?: number
   perecivel: boolean
   precoMedio?: number
-  marcaPreferida?: string
   arquivado: boolean
 }
 
-/** Apenas para produtos perecíveis. */
+/**
+ * Um lote é uma "pilha" de itens do mesmo produto — normalmente comprados
+ * juntos, da mesma marca, com a mesma validade. Um produto pode ter vários
+ * lotes ao mesmo tempo (ex.: 1 pacote de arroz Emoções + 3 pacotes de arroz
+ * POP), e a soma das quantidades dos lotes é o estoque atual do produto.
+ * `validade` é opcional: nem todo lote tem data de vencimento a controlar.
+ */
 export interface Lote {
   id: string
   produtoId: string
   quantidade: number
-  /** data ISO (yyyy-MM-dd) */
-  validade: string
+  marca?: string
+  /** data ISO (yyyy-MM-dd); ausente quando o lote não tem validade a controlar */
+  validade?: string
   compraId?: string
 }
 

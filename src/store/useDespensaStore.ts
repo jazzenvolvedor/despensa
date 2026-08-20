@@ -35,12 +35,17 @@ export interface DespensaState {
   arquivarProduto: (id: string) => Promise<void>
 
   registrarUso: (produtoId: string, quantidade: number, hoje?: Date) => Promise<void>
-  ajustarQuantidade: (produtoId: string, novaQuantidade: number, hoje?: Date) => Promise<void>
-  abrirNovaEmbalagem: (produtoId: string, hoje?: Date) => Promise<void>
 
   criarLote: (lote: NovoLote) => Promise<Lote>
   marcarLoteVencido: (loteId: string, hoje?: Date) => Promise<void>
   marcarLoteDescartado: (loteId: string, hoje?: Date) => Promise<void>
+  /**
+   * Substitui todos os lotes do produto pelo conjunto informado (remove os
+   * antigos, cria os novos com ids frescos) e ajusta `quantidadeAtual` para a
+   * soma. Usado pelo formulário de produto — criar/editar sempre declara o
+   * estado final dos lotes, em vez de editar um a um.
+   */
+  substituirLotesDoProduto: (produtoId: string, lotes: Omit<Lote, 'id' | 'produtoId'>[]) => Promise<void>
 
   registrarCompraEAtualizarEstoque: (item: ItemCompra, hoje?: Date) => Promise<void>
   finalizarListaDeCompras: (itens: ItemCompra[], hoje?: Date) => Promise<void>
@@ -184,51 +189,6 @@ export const useDespensaStore = create<DespensaState>()((set, get) => ({
     await aplicarConsumo(get, set, { produtoId, quantidade, tipo: 'uso', hoje })
   },
 
-  ajustarQuantidade: async (produtoId, novaQuantidade, hoje = new Date()) => {
-    const produto = get().produtos[produtoId]
-    if (!produto) return
-
-    const quantidadeFinal = Math.max(0, novaQuantidade)
-    const evento: EventoConsumo = {
-      id: crypto.randomUUID(),
-      produtoId,
-      data: hoje.toISOString(),
-      quantidade: quantidadeFinal - produto.quantidadeAtual,
-      tipo: 'ajuste_inventario',
-    }
-    const cicloFechado = quantidadeFinal <= 0 ? encontrarCicloAberto(get(), produtoId, hoje) : null
-
-    await db.transaction('rw', db.eventos, db.produtos, db.ciclos, async () => {
-      await db.eventos.add(evento)
-      await db.produtos.update(produtoId, { quantidadeAtual: quantidadeFinal })
-      if (cicloFechado) await db.ciclos.update(cicloFechado.id, { esgotadoEm: cicloFechado.esgotadoEm, duracaoDias: cicloFechado.duracaoDias })
-    })
-
-    set((state) => ({
-      eventos: { ...state.eventos, [evento.id]: evento },
-      produtos: { ...state.produtos, [produtoId]: { ...produto, quantidadeAtual: quantidadeFinal } },
-      ciclos: cicloFechado ? { ...state.ciclos, [cicloFechado.id]: cicloFechado } : state.ciclos,
-    }))
-  },
-
-  abrirNovaEmbalagem: async (produtoId, hoje = new Date()) => {
-    const produto = get().produtos[produtoId]
-    if (!produto) return
-
-    const novoCiclo: CicloDeVidaRegistro = { id: crypto.randomUUID(), produtoId, abertoEm: hoje.toISOString() }
-    const novaQuantidade = produto.quantidadeAtual + produto.tamanhoEmbalagem
-
-    await db.transaction('rw', db.ciclos, db.produtos, async () => {
-      await db.ciclos.add(novoCiclo)
-      await db.produtos.update(produtoId, { quantidadeAtual: novaQuantidade })
-    })
-
-    set((state) => ({
-      ciclos: { ...state.ciclos, [novoCiclo.id]: novoCiclo },
-      produtos: { ...state.produtos, [produtoId]: { ...produto, quantidadeAtual: novaQuantidade } },
-    }))
-  },
-
   criarLote: async (lote) => {
     const novoLote: Lote = { id: crypto.randomUUID(), ...lote }
     await db.lotes.add(novoLote)
@@ -242,6 +202,32 @@ export const useDespensaStore = create<DespensaState>()((set, get) => ({
 
   marcarLoteDescartado: async (loteId, hoje = new Date()) => {
     await registrarDescarteDeLote(get, set, loteId, 'descarte', hoje)
+  },
+
+  substituirLotesDoProduto: async (produtoId, lotes) => {
+    const produto = get().produtos[produtoId]
+    if (!produto) return
+
+    const existentes = Object.values(get().lotes).filter((l) => l.produtoId === produtoId)
+    const idsRemovidos = existentes.map((l) => l.id)
+    const novosLotes: Lote[] = lotes.map((l) => ({ id: crypto.randomUUID(), produtoId, ...l }))
+    const novaQuantidade = novosLotes.reduce((soma, l) => soma + l.quantidade, 0)
+
+    await db.transaction('rw', db.lotes, db.produtos, async () => {
+      if (idsRemovidos.length > 0) await db.lotes.bulkDelete(idsRemovidos)
+      if (novosLotes.length > 0) await db.lotes.bulkAdd(novosLotes)
+      await db.produtos.update(produtoId, { quantidadeAtual: novaQuantidade })
+    })
+
+    set((state) => {
+      const lotesAtualizados = { ...state.lotes }
+      for (const id of idsRemovidos) delete lotesAtualizados[id]
+      for (const l of novosLotes) lotesAtualizados[l.id] = l
+      return {
+        lotes: lotesAtualizados,
+        produtos: { ...state.produtos, [produtoId]: { ...produto, quantidadeAtual: novaQuantidade } },
+      }
+    })
   },
 
   registrarCompraEAtualizarEstoque: async (item, hoje = new Date()) => {

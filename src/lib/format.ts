@@ -1,4 +1,4 @@
-import { format } from 'date-fns'
+import { format, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 
 export function formatarMoeda(valor: number): string {
@@ -10,7 +10,10 @@ export function formatarNumero(valor: number, casasDecimais = 1): string {
 }
 
 export function formatarData(data: Date | string, padrao = 'd MMM yyyy'): string {
-  const dataObjeto = typeof data === 'string' ? new Date(data) : data
+  // `new Date('yyyy-MM-dd')` interpreta a string como meia-noite UTC — em fusos
+  // atrás de UTC (Brasil) isso exibe o dia anterior. `parseISO` interpreta
+  // como meia-noite local, que é o que faz sentido para uma data de validade.
+  const dataObjeto = typeof data === 'string' ? parseISO(data) : data
   return format(dataObjeto, padrao, { locale: ptBR })
 }
 

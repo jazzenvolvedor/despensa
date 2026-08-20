@@ -293,6 +293,12 @@ export function diasAteVencer(validade: string, hoje: Date): number {
   return differenceInCalendarDays(paraData(validade), hoje)
 }
 
+/** Menor `diasAteVencer` entre os lotes com validade definida, ou `null` se nenhum tiver. */
+export function diasAteVencerMaisProximo(lotes: Lote[], hoje: Date): number | null {
+  const dias = lotes.filter((l) => l.validade !== undefined).map((l) => diasAteVencer(l.validade as string, hoje))
+  return dias.length > 0 ? Math.min(...dias) : null
+}
+
 // ---------------------------------------------------------------------------
 // Confiança
 // ---------------------------------------------------------------------------
@@ -339,7 +345,9 @@ export function classificarEstado(params: ParametrosClassificarEstado): EstadoAt
 
   if (quantidadeAtual <= 0) return 'esgotado'
 
-  const diasAteVencerLotes = lotes.map((l) => diasAteVencer(l.validade, hoje))
+  const diasAteVencerLotes = lotes
+    .filter((l): l is Lote & { validade: string } => l.validade !== undefined)
+    .map((l) => diasAteVencer(l.validade, hoje))
 
   const loteCritico = diasAteVencerLotes.some((d) => d <= LIMITE_LOTE_CRITICO_DIAS)
   if ((diasDeCobertura !== null && diasDeCobertura <= leadTimeDias) || loteCritico) return 'critico'

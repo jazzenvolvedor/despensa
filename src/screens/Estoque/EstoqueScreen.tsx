@@ -6,33 +6,20 @@ import { Botao } from '@/components/ui/Botao'
 import { CampoDeBusca } from '@/components/ui/CampoDeBusca'
 import { Cartao } from '@/components/ui/Cartao'
 import { ChipSelecionavel } from '@/components/ui/Chip'
-import { Contador } from '@/components/ui/Contador'
 import { EstadoVazio } from '@/components/ui/EstadoVazio'
 import { useProdutosComputados, type ProdutoComPrevisao } from '@/hooks/useProdutosComputados'
+import { formatarNumero } from '@/lib/format'
+import { diasAteVencerMaisProximo } from '@/lib/metrics'
 import { useConfigStore } from '@/store/useConfigStore'
 import { useDespensaStore } from '@/store/useDespensaStore'
-import type { Unidade } from '@/types/domain'
 
 type Visualizacao = 'lista' | 'local'
-
-function passoParaUnidade(unidade: Unidade): number {
-  switch (unidade) {
-    case 'kg':
-    case 'L':
-      return 0.1
-    case 'g':
-    case 'ml':
-      return 10
-    default:
-      return 1
-  }
-}
 
 export default function EstoqueScreen() {
   const itens = useProdutosComputados()
   const categorias = useConfigStore((s) => s.categorias)
   const locais = useConfigStore((s) => s.locais)
-  const ajustarQuantidade = useDespensaStore((s) => s.ajustarQuantidade)
+  const lotes = useDespensaStore((s) => s.lotes)
   const navigate = useNavigate()
 
   const [busca, setBusca] = useState('')
@@ -132,7 +119,7 @@ export default function EstoqueScreen() {
                   <ItemEstoque
                     key={item.produto.id}
                     item={item}
-                    onAjustar={(quantidade) => ajustarQuantidade(item.produto.id, quantidade)}
+                    lotes={lotes}
                     onAbrir={() => navigate(`/produto/${item.produto.id}`)}
                   />
                 ))}
@@ -158,31 +145,48 @@ export default function EstoqueScreen() {
 
 interface ItemEstoqueProps {
   item: ProdutoComPrevisao
-  onAjustar: (quantidade: number) => void
+  lotes: ReturnType<typeof useDespensaStore.getState>['lotes']
   onAbrir: () => void
 }
 
-function ItemEstoque({ item, onAjustar, onAbrir }: ItemEstoqueProps) {
+function ItemEstoque({ item, lotes, onAbrir }: ItemEstoqueProps) {
   const { produto, previsao } = item
 
+  const proximaValidadeDias = useMemo(() => {
+    const lotesDoProduto = Object.values(lotes).filter((l) => l.produtoId === produto.id)
+    return diasAteVencerMaisProximo(lotesDoProduto, new Date())
+  }, [lotes, produto.id])
+
   return (
-    <Cartao className="flex flex-col gap-3">
+    <Cartao
+      role="button"
+      tabIndex={0}
+      onClick={onAbrir}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') onAbrir()
+      }}
+      className="flex cursor-pointer flex-col gap-2"
+    >
       <div className="flex items-start justify-between gap-2">
-        <button type="button" onClick={onAbrir} className="min-w-0 flex-1 text-left">
+        <div className="min-w-0">
           <p className="truncate font-body text-sm font-bold text-text">{produto.nome}</p>
           <p className="mt-0.5 truncate font-body text-xs text-text-muted">
             {produto.categoria} · {produto.local}
           </p>
-        </button>
+        </div>
         <EstadoBadge estado={previsao.estado} className="shrink-0" />
       </div>
 
-      <Contador
-        valor={produto.quantidadeAtual}
-        unidade={produto.unidade}
-        passo={passoParaUnidade(produto.unidade)}
-        onAlterar={onAjustar}
-      />
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-mono text-sm tabular-nums text-text">
+          {formatarNumero(produto.quantidadeAtual)} {produto.unidade}
+        </span>
+        {proximaValidadeDias !== null && (
+          <span className="font-mono text-xs tabular-nums text-text-muted">
+            Vence {proximaValidadeDias <= 0 ? 'hoje' : `em ${proximaValidadeDias} dias`}
+          </span>
+        )}
+      </div>
     </Cartao>
   )
 }
