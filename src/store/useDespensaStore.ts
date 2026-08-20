@@ -36,6 +36,14 @@ export interface DespensaState {
 
   registrarUso: (produtoId: string, quantidade: number, hoje?: Date) => Promise<void>
 
+  /**
+   * Marca "comecei a usar uma embalagem agora" — abre um ciclo de vida e
+   * fecha o anterior, alimentando o cálculo de duração média para produtos
+   * do tipo abri/acabou (shampoo, detergente). NÃO altera `quantidadeAtual`:
+   * abrir um pacote que já estava no estoque não muda quantos você tem.
+   */
+  abrirNovaEmbalagem: (produtoId: string, hoje?: Date) => Promise<void>
+
   criarLote: (lote: NovoLote) => Promise<Lote>
   marcarLoteVencido: (loteId: string, hoje?: Date) => Promise<void>
   marcarLoteDescartado: (loteId: string, hoje?: Date) => Promise<void>
@@ -189,6 +197,30 @@ export const useDespensaStore = create<DespensaState>()((set, get) => ({
     await aplicarConsumo(get, set, { produtoId, quantidade, tipo: 'uso', hoje })
   },
 
+  abrirNovaEmbalagem: async (produtoId, hoje = new Date()) => {
+    const produto = get().produtos[produtoId]
+    if (!produto) return
+
+    // fecha o ciclo anterior (a embalagem que estava em uso acabou de terminar)
+    const cicloFechado = encontrarCicloAberto(get(), produtoId, hoje)
+    const novoCiclo: CicloDeVidaRegistro = { id: crypto.randomUUID(), produtoId, abertoEm: hoje.toISOString() }
+
+    await db.transaction('rw', db.ciclos, async () => {
+      if (cicloFechado) {
+        await db.ciclos.update(cicloFechado.id, { esgotadoEm: cicloFechado.esgotadoEm, duracaoDias: cicloFechado.duracaoDias })
+      }
+      await db.ciclos.add(novoCiclo)
+    })
+
+    set((state) => ({
+      ciclos: {
+        ...state.ciclos,
+        ...(cicloFechado ? { [cicloFechado.id]: cicloFechado } : {}),
+        [novoCiclo.id]: novoCiclo,
+      },
+    }))
+  },
+
   criarLote: async (lote) => {
     const novoLote: Lote = { id: crypto.randomUUID(), ...lote }
     await db.lotes.add(novoLote)
@@ -211,12 +243,18 @@ export const useDespensaStore = create<DespensaState>()((set, get) => ({
     const existentes = Object.values(get().lotes).filter((l) => l.produtoId === produtoId)
     const idsRemovidos = existentes.map((l) => l.id)
     const novosLotes: Lote[] = lotes.map((l) => ({ id: crypto.randomUUID(), produtoId, ...l }))
-    const novaQuantidade = novosLotes.reduce((soma, l) => soma + l.quantidade, 0)
+
+    // Sem lotes, a quantidade é controlada direto no produto (o formulário já a
+    // definiu) — somar uma lista vazia aqui zeraria o estoque por engano.
+    const novaQuantidade =
+      novosLotes.length > 0 ? novosLotes.reduce((soma, l) => soma + l.quantidade, 0) : produto.quantidadeAtual
 
     await db.transaction('rw', db.lotes, db.produtos, async () => {
       if (idsRemovidos.length > 0) await db.lotes.bulkDelete(idsRemovidos)
-      if (novosLotes.length > 0) await db.lotes.bulkAdd(novosLotes)
-      await db.produtos.update(produtoId, { quantidadeAtual: novaQuantidade })
+      if (novosLotes.length > 0) {
+        await db.lotes.bulkAdd(novosLotes)
+        await db.produtos.update(produtoId, { quantidadeAtual: novaQuantidade })
+      }
     })
 
     set((state) => {

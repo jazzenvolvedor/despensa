@@ -10,6 +10,7 @@ import { fraseDePrevisao, ROTULO_CONFIANCA } from '@/lib/copy'
 import { formatarData, formatarMoeda, formatarNumero } from '@/lib/format'
 import { diasAteVencerMaisProximo, media } from '@/lib/metrics'
 import { useDespensaStore } from '@/store/useDespensaStore'
+import { useUiStore } from '@/store/useUiStore'
 import type { TipoEventoConsumo } from '@/types/domain'
 
 const ROTULO_TIPO_EVENTO: Record<TipoEventoConsumo, string> = {
@@ -36,6 +37,8 @@ export default function ProdutoScreen() {
   const compras = useDespensaStore((s) => s.compras)
   const ciclos = useDespensaStore((s) => s.ciclos)
   const lotes = useDespensaStore((s) => s.lotes)
+  const abrirNovaEmbalagem = useDespensaStore((s) => s.abrirNovaEmbalagem)
+  const mostrarToast = useUiStore((s) => s.mostrarToast)
   const [edicaoAberta, setEdicaoAberta] = useState(false)
 
   const lotesDoProduto = useMemo(() => Object.values(lotes).filter((l) => l.produtoId === id), [lotes, id])
@@ -81,6 +84,11 @@ export default function ProdutoScreen() {
   const duracaoMedia = media(ciclosFechadosDoProduto.map((c) => c.duracaoDias))
   const dadosGrafico = ciclosFechadosDoProduto.map((c, indice) => ({ ciclo: `#${indice + 1}`, dias: c.duracaoDias }))
   const proximaValidadeDias = diasAteVencerMaisProximo(lotesDoProduto, new Date())
+
+  async function aoAbrirEmbalagem() {
+    await abrirNovaEmbalagem(produto.id)
+    mostrarToast('Embalagem aberta registrada')
+  }
 
   return (
     <div className="flex flex-col gap-4 p-4 pb-8">
@@ -151,6 +159,17 @@ export default function ProdutoScreen() {
           <p className="font-body text-xs text-text-muted">Para adicionar, remover ou corrigir um item, toque em Editar.</p>
         </Cartao>
       )}
+
+      <Cartao className="flex flex-col gap-2">
+        <p className="font-body text-sm font-bold text-text">Abri uma nova embalagem</p>
+        <p className="font-body text-xs text-text-muted">
+          Para produtos que você usa aos poucos de um pacote só (shampoo, detergente). Marca que começou a usar agora,
+          para eu aprender quanto tempo cada embalagem dura. Não altera a quantidade.
+        </p>
+        <Botao variante="secondary" onClick={aoAbrirEmbalagem}>
+          Comecei a usar uma agora
+        </Botao>
+      </Cartao>
 
       {dadosGrafico.length > 0 && (
         <Cartao>
