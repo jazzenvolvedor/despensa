@@ -25,6 +25,11 @@ function paraNumero(texto: string): number {
   return Number(texto.trim().replace(',', '.'))
 }
 
+/** `inputMode="decimal"` só troca o teclado no celular — no físico dá pra digitar qualquer coisa. Filtra aqui. */
+function filtrarEntradaDecimal(texto: string): string {
+  return texto.replace(/[^0-9.,]/g, '')
+}
+
 /**
  * `tamanhoEmbalagem` não é mais perguntado no formulário — é inferido e só
  * usado internamente pelo motor de métricas (sugestão de compra, custo
@@ -232,34 +237,36 @@ export function ProdutoFormModal({ aberto, onFechar, produtoExistente }: Produto
             Tem de marcas diferentes? Adicione um item para cada uma.
           </p>
 
-          {linhas.map((linha) => (
-            <div key={linha.chave} className="flex flex-col gap-2 rounded-button border border-border p-3">
-              <div className="flex items-start gap-2">
-                <div className="grid flex-1 grid-cols-2 gap-2">
-                  <CampoTexto
-                    rotulo="Quantidade"
-                    valor={linha.quantidade}
-                    onAlterar={(v) => atualizarLinha(linha.chave, { quantidade: v })}
-                    placeholder="0"
-                    inputMode="decimal"
-                  />
-                  <CampoTexto
-                    rotulo="Marca"
-                    valor={linha.marca}
-                    onAlterar={(v) => atualizarLinha(linha.chave, { marca: v })}
-                    placeholder="Opcional"
-                  />
-                </div>
+          {linhas.map((linha, indice) => (
+            <div key={linha.chave} className="flex flex-col gap-2 rounded-button bg-surface-alt p-3">
+              <div className="flex items-center justify-between">
+                <span className="font-body text-xs font-bold text-text-muted">Item {indice + 1}</span>
                 {linhas.length > 1 && (
                   <button
                     type="button"
                     aria-label="Remover item"
                     onClick={() => removerLinha(linha.chave)}
-                    className="mt-6 flex h-11 w-11 shrink-0 items-center justify-center text-text-muted hover:text-danger-texto"
+                    className="flex h-11 w-11 shrink-0 items-center justify-center text-text-muted hover:text-danger-texto"
                   >
                     ×
                   </button>
                 )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <CampoTexto
+                  rotulo="Quantidade"
+                  valor={linha.quantidade}
+                  onAlterar={(v) => atualizarLinha(linha.chave, { quantidade: v })}
+                  placeholder="0"
+                  inputMode="decimal"
+                />
+                <CampoTexto
+                  rotulo="Marca"
+                  valor={linha.marca}
+                  onAlterar={(v) => atualizarLinha(linha.chave, { marca: v })}
+                  placeholder="Opcional"
+                />
               </div>
 
               {perecivel && (
@@ -319,7 +326,7 @@ function CampoTexto({ rotulo, valor, onAlterar, placeholder, inputMode = 'text',
         type="text"
         inputMode={inputMode}
         value={valor}
-        onChange={(e) => onAlterar(e.target.value)}
+        onChange={(e) => onAlterar(inputMode === 'decimal' ? filtrarEntradaDecimal(e.target.value) : e.target.value)}
         placeholder={placeholder}
         autoFocus={autoFocus}
         className="h-11 rounded-button border border-border bg-surface px-3 font-body text-sm text-text placeholder:text-text-muted"
