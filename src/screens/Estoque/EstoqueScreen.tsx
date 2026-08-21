@@ -8,7 +8,7 @@ import { Cartao } from '@/components/ui/Cartao'
 import { ChipSelecionavel } from '@/components/ui/Chip'
 import { EstadoVazio } from '@/components/ui/EstadoVazio'
 import { useProdutosComputados, type ProdutoComPrevisao } from '@/hooks/useProdutosComputados'
-import { formatarNumero } from '@/lib/format'
+import { formatarData, formatarNumero } from '@/lib/format'
 import { diasAteVencerMaisProximo } from '@/lib/metrics'
 import { useConfigStore } from '@/store/useConfigStore'
 import { useDespensaStore } from '@/store/useDespensaStore'
@@ -152,10 +152,21 @@ interface ItemEstoqueProps {
 function ItemEstoque({ item, lotes, onAbrir }: ItemEstoqueProps) {
   const { produto, previsao } = item
 
-  const proximaValidadeDias = useMemo(() => {
-    const lotesDoProduto = Object.values(lotes).filter((l) => l.produtoId === produto.id)
-    return diasAteVencerMaisProximo(lotesDoProduto, new Date())
-  }, [lotes, produto.id])
+  // ordenadas pela validade mais próxima — o que vence antes aparece primeiro
+  const lotesDoProduto = useMemo(
+    () =>
+      Object.values(lotes)
+        .filter((l) => l.produtoId === produto.id)
+        .sort((a, b) => {
+          if (a.validade && b.validade) return a.validade.localeCompare(b.validade)
+          if (a.validade) return -1
+          if (b.validade) return 1
+          return 0
+        }),
+    [lotes, produto.id],
+  )
+
+  const proximaValidadeDias = diasAteVencerMaisProximo(lotesDoProduto, new Date())
 
   return (
     <Cartao
@@ -170,23 +181,41 @@ function ItemEstoque({ item, lotes, onAbrir }: ItemEstoqueProps) {
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="truncate font-body text-sm font-bold text-text">{produto.nome}</p>
-          <p className="mt-0.5 truncate font-body text-xs text-text-muted">
-            {produto.categoria} · {produto.local}
-          </p>
+          <p className="mt-0.5 truncate font-body text-xs text-text-muted">{produto.local}</p>
         </div>
         <EstadoBadge estado={previsao.estado} className="shrink-0" />
       </div>
 
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-mono text-sm tabular-nums text-text">
-          {formatarNumero(produto.quantidadeAtual)} {produto.unidade}
-        </span>
-        {proximaValidadeDias !== null && (
-          <span className="font-mono text-xs tabular-nums text-text-muted">
-            Vence {proximaValidadeDias <= 0 ? 'hoje' : `em ${proximaValidadeDias} dias`}
+      {lotesDoProduto.length > 0 ? (
+        <ul className="flex flex-col gap-1">
+          {lotesDoProduto.map((lote) => (
+            <li key={lote.id} className="flex items-center justify-between gap-2">
+              <span className="truncate font-body text-sm text-text">
+                {lote.marca ?? 'Sem marca'}
+                <span className="ml-2 font-mono text-xs tabular-nums text-text-muted">
+                  {formatarNumero(lote.quantidade)} {produto.unidade}
+                </span>
+              </span>
+              {lote.validade && (
+                <span className="shrink-0 font-mono text-xs tabular-nums text-text-muted">
+                  Vence {formatarData(lote.validade)}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-mono text-sm tabular-nums text-text">
+            {formatarNumero(produto.quantidadeAtual)} {produto.unidade}
           </span>
-        )}
-      </div>
+          {proximaValidadeDias !== null && (
+            <span className="font-mono text-xs tabular-nums text-text-muted">
+              Vence {proximaValidadeDias <= 0 ? 'hoje' : `em ${proximaValidadeDias} dias`}
+            </span>
+          )}
+        </div>
+      )}
     </Cartao>
   )
 }

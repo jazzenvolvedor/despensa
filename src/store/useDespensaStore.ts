@@ -37,10 +37,10 @@ export interface DespensaState {
   registrarUso: (produtoId: string, quantidade: number, hoje?: Date) => Promise<void>
 
   /**
-   * Marca "comecei a usar uma embalagem agora" — abre um ciclo de vida e
-   * fecha o anterior, alimentando o cálculo de duração média para produtos
-   * do tipo abri/acabou (shampoo, detergente). NÃO altera `quantidadeAtual`:
-   * abrir um pacote que já estava no estoque não muda quantos você tem.
+   * Marca "comecei a usar uma embalagem agora": tira uma embalagem do estoque
+   * (4 pacotes → 3) e abre um ciclo de vida, fechando o anterior — é o ciclo
+   * que alimenta a duração média para produtos do tipo abri/acabou.
+   * Quando há marcas cadastradas, consome da que vence primeiro.
    */
   abrirNovaEmbalagem: (produtoId: string, hoje?: Date) => Promise<void>
 
@@ -199,26 +199,67 @@ export const useDespensaStore = create<DespensaState>()((set, get) => ({
 
   abrirNovaEmbalagem: async (produtoId, hoje = new Date()) => {
     const produto = get().produtos[produtoId]
-    if (!produto) return
+    if (!produto || produto.quantidadeAtual <= 0) return
+
+    // uma embalagem: 1 para unidades de contagem (tamanhoEmbalagem = 1), o peso/volume do pacote no resto
+    const umaEmbalagem = Math.min(produto.tamanhoEmbalagem, produto.quantidadeAtual)
+    const novaQuantidade = Math.max(0, produto.quantidadeAtual - umaEmbalagem)
+
+    // consome da marca que vence primeiro; sem validade, da primeira da lista
+    const lotesDoProduto = Object.values(get().lotes).filter((l) => l.produtoId === produtoId)
+    const loteEscolhido = [...lotesDoProduto].sort((a, b) => {
+      if (a.validade && b.validade) return a.validade.localeCompare(b.validade)
+      if (a.validade) return -1
+      if (b.validade) return 1
+      return 0
+    })[0]
+
+    const loteAtualizado =
+      loteEscolhido && loteEscolhido.quantidade > umaEmbalagem
+        ? { ...loteEscolhido, quantidade: loteEscolhido.quantidade - umaEmbalagem }
+        : null
+    const loteRemovidoId = loteEscolhido && !loteAtualizado ? loteEscolhido.id : null
 
     // fecha o ciclo anterior (a embalagem que estava em uso acabou de terminar)
     const cicloFechado = encontrarCicloAberto(get(), produtoId, hoje)
     const novoCiclo: CicloDeVidaRegistro = { id: crypto.randomUUID(), produtoId, abertoEm: hoje.toISOString() }
 
-    await db.transaction('rw', db.ciclos, async () => {
+    // registrado como tipo próprio: a estratégia de consumo direto só olha 'uso',
+    // então isso não atrapalha o cálculo por ciclo desses produtos
+    const evento: EventoConsumo = {
+      id: crypto.randomUUID(),
+      produtoId,
+      data: hoje.toISOString(),
+      quantidade: umaEmbalagem,
+      tipo: 'embalagem_aberta',
+    }
+
+    await db.transaction('rw', db.ciclos, db.produtos, db.lotes, db.eventos, async () => {
       if (cicloFechado) {
         await db.ciclos.update(cicloFechado.id, { esgotadoEm: cicloFechado.esgotadoEm, duracaoDias: cicloFechado.duracaoDias })
       }
       await db.ciclos.add(novoCiclo)
+      await db.produtos.update(produtoId, { quantidadeAtual: novaQuantidade })
+      await db.eventos.add(evento)
+      if (loteAtualizado) await db.lotes.update(loteAtualizado.id, { quantidade: loteAtualizado.quantidade })
+      if (loteRemovidoId) await db.lotes.delete(loteRemovidoId)
     })
 
-    set((state) => ({
-      ciclos: {
-        ...state.ciclos,
-        ...(cicloFechado ? { [cicloFechado.id]: cicloFechado } : {}),
-        [novoCiclo.id]: novoCiclo,
-      },
-    }))
+    set((state) => {
+      const lotesAtualizados = { ...state.lotes }
+      if (loteAtualizado) lotesAtualizados[loteAtualizado.id] = loteAtualizado
+      if (loteRemovidoId) delete lotesAtualizados[loteRemovidoId]
+      return {
+        ciclos: {
+          ...state.ciclos,
+          ...(cicloFechado ? { [cicloFechado.id]: cicloFechado } : {}),
+          [novoCiclo.id]: novoCiclo,
+        },
+        produtos: { ...state.produtos, [produtoId]: { ...produto, quantidadeAtual: novaQuantidade } },
+        lotes: lotesAtualizados,
+        eventos: { ...state.eventos, [evento.id]: evento },
+      }
+    })
   },
 
   criarLote: async (lote) => {

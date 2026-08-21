@@ -44,7 +44,7 @@ export interface Lote {
   compraId?: string
 }
 
-export type TipoEventoConsumo = 'uso' | 'descarte' | 'vencido' | 'ajuste_inventario'
+export type TipoEventoConsumo = 'uso' | 'descarte' | 'vencido' | 'ajuste_inventario' | 'embalagem_aberta'
 
 export interface EventoConsumo {
   id: string

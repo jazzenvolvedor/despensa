@@ -18,6 +18,7 @@ const ROTULO_TIPO_EVENTO: Record<TipoEventoConsumo, string> = {
   descarte: 'Descarte',
   vencido: 'Vencido',
   ajuste_inventario: 'Ajuste de estoque',
+  embalagem_aberta: 'Embalagem aberta',
 }
 
 interface ItemHistorico {
@@ -163,8 +164,8 @@ export default function ProdutoScreen() {
       <Cartao className="flex flex-col gap-2">
         <p className="font-body text-sm font-bold text-text">Abri uma nova embalagem</p>
         <p className="font-body text-xs text-text-muted">
-          Para produtos que você usa aos poucos de um pacote só (shampoo, detergente). Marca que começou a usar agora,
-          para eu aprender quanto tempo cada embalagem dura. Não altera a quantidade.
+          Tira uma embalagem do estoque e começa a contar quanto tempo ela dura — é assim que eu aprendo a duração de
+          produtos que você usa aos poucos de um pacote só (shampoo, detergente).
         </p>
         <Botao variante="secondary" onClick={aoAbrirEmbalagem}>
           Comecei a usar uma agora
