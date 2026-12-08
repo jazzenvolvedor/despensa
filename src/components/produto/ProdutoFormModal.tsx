@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { Botao } from '@/components/ui/Botao'
 import { Modal } from '@/components/ui/Modal'
 import { Selecao } from '@/components/ui/Selecao'
@@ -74,35 +74,74 @@ export function ProdutoFormModal({ aberto, onFechar, produtoExistente }: Produto
 
   const ehEdicao = produtoExistente !== undefined
   const nomeInputRef = useRef<HTMLInputElement>(null)
+  const fecharAposCriarRef = useRef(false)
 
-  const [nome, setNome] = useState(produtoExistente?.nome ?? '')
-  const [categoria, setCategoria] = useState(produtoExistente?.categoria ?? categorias[0] ?? '')
-  const [local, setLocal] = useState(produtoExistente?.local ?? locais[0] ?? '')
-  const [unidade, setUnidade] = useState<Unidade>(produtoExistente?.unidade ?? 'un')
-  const [perecivel, setPerecivel] = useState(produtoExistente?.perecivel ?? false)
-  const [estoqueMinimoManual, setEstoqueMinimoManual] = useState(
-    produtoExistente?.estoqueMinimoManual !== undefined ? String(produtoExistente.estoqueMinimoManual) : '',
-  )
-  const [precoMedio, setPrecoMedio] = useState(
-    produtoExistente?.precoMedio !== undefined ? String(produtoExistente.precoMedio) : '',
-  )
+  const [nome, setNome] = useState('')
+  const [categoria, setCategoria] = useState('')
+  const [local, setLocal] = useState('')
+  const [unidade, setUnidade] = useState<Unidade>('un')
+  const [perecivel, setPerecivel] = useState(false)
+  const [estoqueMinimoManual, setEstoqueMinimoManual] = useState('')
+  const [precoMedio, setPrecoMedio] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
+  const [linhas, setLinhas] = useState<LinhaMarca[]>(() => [novaLinha()])
 
-  // parte das marcas já cadastradas do produto; sem lotes, uma linha só com a quantidade atual
-  const [linhas, setLinhas] = useState<LinhaMarca[]>(() => {
-    if (!produtoExistente) return [novaLinha()]
+  // Sincroniza o estado sempre que o modal abre — evita dados desatualizados
+  // quando o estoque muda fora do modal (ex.: abrir embalagem, registrar uso)
+  // ou quando o usuário cancela e reabre o formulário.
+  useEffect(() => {
+    if (!aberto) return
 
-    const lotesDoProduto = Object.values(todosOsLotes).filter((l) => l.produtoId === produtoExistente.id)
-    if (lotesDoProduto.length === 0) return [novaLinha(String(produtoExistente.quantidadeAtual))]
+    setErro(null)
+    if (produtoExistente) {
+      setNome(produtoExistente.nome)
+      setCategoria(produtoExistente.categoria)
+      setLocal(produtoExistente.local)
+      setUnidade(produtoExistente.unidade)
+      setPerecivel(produtoExistente.perecivel)
+      setEstoqueMinimoManual(
+        produtoExistente.estoqueMinimoManual !== undefined ? String(produtoExistente.estoqueMinimoManual) : '',
+      )
+      setPrecoMedio(produtoExistente.precoMedio !== undefined ? String(produtoExistente.precoMedio) : '')
 
-    return lotesDoProduto.map((l) => ({
-      chave: l.id,
-      marca: l.marca ?? '',
-      quantidade: String(l.quantidade),
-      validade: l.validade ?? '',
-    }))
-  })
+      const lotesDoProduto = Object.values(todosOsLotes).filter((l) => l.produtoId === produtoExistente.id)
+      if (lotesDoProduto.length === 0) {
+        setLinhas([novaLinha(String(produtoExistente.quantidadeAtual))])
+      } else {
+        setLinhas(
+          lotesDoProduto.map((l) => ({
+            chave: l.id,
+            marca: l.marca ?? '',
+            quantidade: String(l.quantidade),
+            validade: l.validade ?? '',
+          })),
+        )
+      }
+    } else {
+      setNome('')
+      setCategoria(categorias[0] ?? '')
+      setLocal(locais[0] ?? '')
+      setUnidade('un')
+      setPerecivel(false)
+      setEstoqueMinimoManual('')
+      setPrecoMedio('')
+      setLinhas([novaLinha()])
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aberto, produtoExistente?.id])
+
+  const opcoesCategoria = useMemo(() => {
+    const lista = [...categorias]
+    if (categoria && !lista.includes(categoria)) lista.unshift(categoria)
+    return lista.map((c) => ({ valor: c, rotulo: c }))
+  }, [categorias, categoria])
+
+  const opcoesLocal = useMemo(() => {
+    const lista = [...locais]
+    if (local && !lista.includes(local)) lista.unshift(local)
+    return lista.map((l) => ({ valor: l, rotulo: l }))
+  }, [locais, local])
 
   function atualizarLinha(chave: string, patch: Partial<LinhaMarca>) {
     setLinhas((atual) => atual.map((l) => (l.chave === chave ? { ...l, ...patch } : l)))
@@ -159,19 +198,19 @@ export function ProdutoFormModal({ aberto, onFechar, produtoExistente }: Produto
 
     const estoqueMinimoTexto = estoqueMinimoManual.trim()
     const estoqueMinimo = estoqueMinimoTexto === '' ? undefined : paraNumero(estoqueMinimoTexto)
-    if (estoqueMinimo !== undefined && !Number.isFinite(estoqueMinimo)) {
-      setErro('O estoque mínimo precisa ser um número.')
+    if (estoqueMinimo !== undefined && (!Number.isFinite(estoqueMinimo) || estoqueMinimo < 0)) {
+      setErro('O estoque mínimo precisa ser um número válido.')
       return
     }
 
     const precoTexto = precoMedio.trim()
     const preco = precoTexto === '' ? undefined : paraNumero(precoTexto)
-    if (preco !== undefined && !Number.isFinite(preco)) {
-      setErro('O preço médio precisa ser um número.')
+    if (preco !== undefined && (!Number.isFinite(preco) || preco < 0)) {
+      setErro('O preço médio precisa ser um número válido.')
       return
     }
 
-    const quantidadeTotal = itens.reduce((soma, i) => soma + i.quantidade, 0)
+    const quantidadeTotal = Math.round(itens.reduce((soma, i) => soma + i.quantidade, 0) * 1000) / 1000
     // uma linha simples, sem marca nem validade, não precisa virar lote
     const precisaDeLotes = itens.length > 1 || itens.some((i) => i.marca !== undefined || i.validade !== undefined)
 
@@ -188,7 +227,16 @@ export function ProdutoFormModal({ aberto, onFechar, produtoExistente }: Produto
     setEnviando(true)
     try {
       if (ehEdicao) {
-        await atualizarProduto(produtoExistente.id, { ...metadados, quantidadeAtual: quantidadeTotal })
+        const patchTamanho =
+          unidade !== produtoExistente.unidade
+            ? {
+                tamanhoEmbalagem: derivarTamanhoEmbalagem(
+                  unidade,
+                  itens.map((i) => i.quantidade),
+                ),
+              }
+            : {}
+        await atualizarProduto(produtoExistente.id, { ...metadados, ...patchTamanho, quantidadeAtual: quantidadeTotal })
         await substituirLotesDoProduto(produtoExistente.id, precisaDeLotes ? itens : [])
         mostrarToast('Produto atualizado')
         onFechar()
@@ -200,7 +248,12 @@ export function ProdutoFormModal({ aberto, onFechar, produtoExistente }: Produto
         const novoProduto = await criarProduto({ ...metadados, tamanhoEmbalagem, quantidadeAtual: quantidadeTotal })
         if (precisaDeLotes) await substituirLotesDoProduto(novoProduto.id, itens)
         mostrarToast(`${nomeAparado} criado`)
-        limparParaProximoProduto()
+        if (fecharAposCriarRef.current) {
+          fecharAposCriarRef.current = false
+          onFechar()
+        } else {
+          limparParaProximoProduto()
+        }
       }
     } finally {
       setEnviando(false)
@@ -210,16 +263,18 @@ export function ProdutoFormModal({ aberto, onFechar, produtoExistente }: Produto
   return (
     <Modal aberto={aberto} onFechar={onFechar} titulo={ehEdicao ? 'Editar produto' : 'Novo produto'}>
       <form onSubmit={aoSubmeter} className="flex flex-col gap-3">
-        <CampoTexto rotulo="Nome" valor={nome} onAlterar={setNome} placeholder="Ex.: Arroz branco" autoFocus inputRef={nomeInputRef} />
+        <CampoTexto
+          rotulo="Nome"
+          valor={nome}
+          onAlterar={setNome}
+          placeholder="Ex.: Arroz branco"
+          autoFocus={!ehEdicao}
+          inputRef={nomeInputRef}
+        />
 
         <div className="grid grid-cols-2 gap-3">
-          <Selecao
-            rotulo="Categoria"
-            valor={categoria}
-            onAlterar={setCategoria}
-            opcoes={categorias.map((c) => ({ valor: c, rotulo: c }))}
-          />
-          <Selecao rotulo="Local" valor={local} onAlterar={setLocal} opcoes={locais.map((l) => ({ valor: l, rotulo: l }))} />
+          <Selecao rotulo="Categoria" valor={categoria} onAlterar={setCategoria} opcoes={opcoesCategoria} />
+          <Selecao rotulo="Local" valor={local} onAlterar={setLocal} opcoes={opcoesLocal} />
         </div>
 
         <Selecao
@@ -275,7 +330,7 @@ export function ProdutoFormModal({ aberto, onFechar, produtoExistente }: Produto
                     type="date"
                     value={linha.validade}
                     onChange={(e) => atualizarLinha(linha.chave, { validade: e.target.value })}
-                    className="h-11 rounded-button border border-border bg-surface px-3 font-body text-sm text-text"
+                    className="h-11 rounded-button border border-border bg-surface px-3 font-body text-base text-text sm:text-sm"
                   />
                 </label>
               )}
@@ -308,11 +363,39 @@ export function ProdutoFormModal({ aberto, onFechar, produtoExistente }: Produto
           />
         </div>
 
-        {erro && <p className="font-body text-xs text-danger-texto">{erro}</p>}
+        {erro && (
+          <p role="alert" className="font-body text-xs font-bold text-danger-texto">
+            {erro}
+          </p>
+        )}
 
-        <Botao type="submit" disabled={enviando} className="mt-1">
-          {enviando ? 'Salvando…' : ehEdicao ? 'Salvar alterações' : 'Criar e adicionar outro'}
-        </Botao>
+        {ehEdicao ? (
+          <Botao type="submit" disabled={enviando} className="mt-1">
+            {enviando ? 'Salvando…' : 'Salvar alterações'}
+          </Botao>
+        ) : (
+          <div className="mt-1 flex flex-col gap-2">
+            <Botao
+              type="submit"
+              disabled={enviando}
+              onClick={() => {
+                fecharAposCriarRef.current = true
+              }}
+            >
+              {enviando ? 'Salvando…' : 'Criar produto'}
+            </Botao>
+            <Botao
+              type="submit"
+              variante="secondary"
+              disabled={enviando}
+              onClick={() => {
+                fecharAposCriarRef.current = false
+              }}
+            >
+              Criar e adicionar outro
+            </Botao>
+          </div>
+        )}
       </form>
     </Modal>
   )
@@ -340,7 +423,7 @@ function CampoTexto({ rotulo, valor, onAlterar, placeholder, inputMode = 'text',
         onChange={(e) => onAlterar(inputMode === 'decimal' ? filtrarEntradaDecimal(e.target.value) : e.target.value)}
         placeholder={placeholder}
         autoFocus={autoFocus}
-        className="h-11 rounded-button border border-border bg-surface px-3 font-body text-sm text-text placeholder:text-text-muted"
+        className="h-11 rounded-button border border-border bg-surface px-3 font-body text-base text-text placeholder:text-text-muted sm:text-sm"
       />
     </label>
   )

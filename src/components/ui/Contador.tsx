@@ -26,8 +26,9 @@ export function Contador({ valor, onAlterar, passo = 1, min = 0, unidade, classN
       <button
         type="button"
         aria-label="Diminuir"
+        disabled={valor <= min}
         onClick={() => onAlterar(Math.max(min, arredondar(valor - passo)))}
-        className="flex h-11 w-11 items-center justify-center rounded-button border border-border bg-surface text-lg text-text active:bg-surface-alt"
+        className="flex h-11 w-11 items-center justify-center rounded-button border border-border bg-surface text-lg text-text active:bg-surface-alt disabled:cursor-not-allowed disabled:opacity-40"
       >
         −
       </button>
@@ -37,7 +38,7 @@ export function Contador({ valor, onAlterar, passo = 1, min = 0, unidade, classN
         inputMode="decimal"
         aria-label="Quantidade"
         value={textoEditando ?? String(valor)}
-        onChange={(e) => setTextoEditando(e.target.value)}
+        onChange={(e) => setTextoEditando(e.target.value.replace(/[^0-9.,]/g, ''))}
         onBlur={confirmarTexto}
         onKeyDown={(e) => {
           if (e.key === 'Enter') e.currentTarget.blur()

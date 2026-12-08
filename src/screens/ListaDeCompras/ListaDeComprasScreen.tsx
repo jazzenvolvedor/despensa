@@ -5,6 +5,7 @@ import { Botao } from '@/components/ui/Botao'
 import { Cartao } from '@/components/ui/Cartao'
 import { Contador } from '@/components/ui/Contador'
 import { EstadoVazio } from '@/components/ui/EstadoVazio'
+import { useDataAtual } from '@/hooks/useDataAtual'
 import { useProdutosComputados, type ProdutoComPrevisao } from '@/hooks/useProdutosComputados'
 import { formatarDataCurta, formatarMoeda } from '@/lib/format'
 import { useConfigStore } from '@/store/useConfigStore'
@@ -31,13 +32,17 @@ function montarListaDeCompras(itens: ProdutoComPrevisao[], horizonteCompra: numb
     .map((item) => ({
       produto: item.produto,
       previsao: item.previsao,
-      quantidadeSugerida: item.previsao.sugestaoDeCompra > 0 ? item.previsao.sugestaoDeCompra : item.produto.tamanhoEmbalagem,
+      quantidadeSugerida:
+        item.previsao.sugestaoDeCompra > 0
+          ? item.previsao.sugestaoDeCompra
+          : Math.max(1, item.produto.tamanhoEmbalagem),
     }))
 }
 
 export default function ListaDeComprasScreen() {
   const itens = useProdutosComputados()
   const navigate = useNavigate()
+  const hoje = useDataAtual()
   const compras = useDespensaStore((s) => s.compras)
   const horizonteCompra = useConfigStore((s) => s.horizonteCompra)
   const finalizarListaDeCompras = useDespensaStore((s) => s.finalizarListaDeCompras)
@@ -46,19 +51,22 @@ export default function ListaDeComprasScreen() {
   const [agrupamento, setAgrupamento] = useState<Agrupamento>('categoria')
   const [desmarcados, setDesmarcados] = useState<Record<string, boolean>>({})
   const [quantidades, setQuantidades] = useState<Record<string, number>>({})
+  const [mercadoAtual, setMercadoAtual] = useState('')
 
-  const hoje = useMemo(() => new Date(), [])
   const itensLista = useMemo(() => montarListaDeCompras(itens, horizonteCompra, hoje), [itens, horizonteCompra, hoje])
 
-  const mercadoPorProduto = useMemo(() => {
+  const { mercadoPorProduto, mercadosAnteriores } = useMemo(() => {
     const mapa = new Map<string, string>()
+    const unicos = new Set<string>()
     const listaCompras = Object.values(compras)
       .filter((c) => c.mercado)
       .sort((a, b) => b.data.localeCompare(a.data))
     for (const compra of listaCompras) {
-      if (!mapa.has(compra.produtoId)) mapa.set(compra.produtoId, compra.mercado as string)
+      const nomeMercado = compra.mercado as string
+      unicos.add(nomeMercado)
+      if (!mapa.has(compra.produtoId)) mapa.set(compra.produtoId, nomeMercado)
     }
-    return mapa
+    return { mercadoPorProduto: mapa, mercadosAnteriores: Array.from(unicos) }
   }, [compras])
 
   function estaSelecionado(produtoId: string): boolean {
@@ -84,18 +92,32 @@ export default function ListaDeComprasScreen() {
   }, [itensLista, agrupamento, mercadoPorProduto])
 
   const custoTotalSelecionado = itensLista
-    .filter((item) => estaSelecionado(item.produto.id) && item.produto.precoMedio !== undefined)
-    .reduce((soma, item) => soma + (quantidadeDe(item) * (item.produto.precoMedio as number)) / item.produto.tamanhoEmbalagem, 0)
+    .filter(
+      (item) =>
+        estaSelecionado(item.produto.id) &&
+        item.produto.precoMedio !== undefined &&
+        item.produto.tamanhoEmbalagem > 0,
+    )
+    .reduce(
+      (soma, item) => soma + (quantidadeDe(item) * (item.produto.precoMedio as number)) / item.produto.tamanhoEmbalagem,
+      0,
+    )
 
   async function aoFinalizar() {
-    const selecionados = itensLista.filter((item) => estaSelecionado(item.produto.id))
+    const selecionados = itensLista.filter((item) => estaSelecionado(item.produto.id) && quantidadeDe(item) > 0)
     if (selecionados.length === 0) return
 
+    const mercado = mercadoAtual.trim() || undefined
     await finalizarListaDeCompras(
-      selecionados.map((item) => ({ produtoId: item.produto.id, quantidade: quantidadeDe(item) })),
+      selecionados.map((item) => ({
+        produtoId: item.produto.id,
+        quantidade: quantidadeDe(item),
+        mercado,
+      })),
     )
     setDesmarcados({})
     setQuantidades({})
+    setMercadoAtual('')
     mostrarToast('Compras registradas')
   }
 
@@ -121,6 +143,7 @@ export default function ListaDeComprasScreen() {
     return (
       <EstadoVazio
         titulo="Nada para comprar agora"
+        humorDoMascote="dormindo"
         descricao={
           proximo?.previsao.dataPrevistaFim
             ? `O próximo é: ${proximo.produto.nome}, por volta de ${formatarDataCurta(proximo.previsao.dataPrevistaFim)}.`
@@ -130,10 +153,10 @@ export default function ListaDeComprasScreen() {
     )
   }
 
-  const totalSelecionados = itensLista.filter((item) => estaSelecionado(item.produto.id)).length
+  const totalSelecionados = itensLista.filter((item) => estaSelecionado(item.produto.id) && quantidadeDe(item) > 0).length
 
   return (
-    <div className="flex flex-col gap-4 p-4 pb-36">
+    <div className="flex flex-col gap-4 p-4 pb-44">
       <div className="flex gap-2">
         <Botao tamanho="sm" variante={agrupamento === 'categoria' ? 'primary' : 'secondary'} onClick={() => setAgrupamento('categoria')}>
           Por categoria
@@ -165,19 +188,37 @@ export default function ListaDeComprasScreen() {
         ))}
       </div>
 
-      <div className="fixed inset-x-0 bottom-[calc(3.5rem_+_env(safe-area-inset-bottom)_+_2px)] z-10 border-t border-border bg-surface p-4">
-        <div className="mx-auto flex max-w-lg items-center justify-between gap-3">
-          <div>
-            <p className="font-body text-xs text-text-muted">
-              {totalSelecionados} {totalSelecionados === 1 ? 'item' : 'itens'} selecionado{totalSelecionados === 1 ? '' : 's'}
-            </p>
-            {custoTotalSelecionado > 0 && (
-              <p className="font-mono text-sm tabular-nums text-text">{formatarMoeda(custoTotalSelecionado)}</p>
-            )}
+      <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 border-t border-border bg-surface/95 px-4 py-3 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-lg flex-col gap-2.5">
+          <input
+            type="text"
+            list="mercados-sugeridos"
+            value={mercadoAtual}
+            onChange={(e) => setMercadoAtual(e.target.value)}
+            placeholder="Mercado (opcional)"
+            aria-label="Mercado onde fez a compra"
+            className="h-10 w-full rounded-button border border-border bg-bg px-3 font-body text-base text-text placeholder:text-text-muted sm:text-sm"
+          />
+          {mercadosAnteriores.length > 0 && (
+            <datalist id="mercados-sugeridos">
+              {mercadosAnteriores.map((m) => (
+                <option key={m} value={m} />
+              ))}
+            </datalist>
+          )}
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="font-body text-xs text-text-muted">
+                {totalSelecionados} {totalSelecionados === 1 ? 'item' : 'itens'} selecionado{totalSelecionados === 1 ? '' : 's'}
+              </p>
+              {custoTotalSelecionado > 0 && (
+                <p className="font-mono text-sm tabular-nums text-text">{formatarMoeda(custoTotalSelecionado)}</p>
+              )}
+            </div>
+            <Botao onClick={aoFinalizar} disabled={totalSelecionados === 0}>
+              Finalizar compra
+            </Botao>
           </div>
-          <Botao onClick={aoFinalizar} disabled={totalSelecionados === 0}>
-            Finalizar compra
-          </Botao>
         </div>
       </div>
     </div>
@@ -200,10 +241,15 @@ function ItemListaDeComprasCard({
   onAlterarQuantidade,
 }: ItemListaDeComprasCardProps) {
   const { produto } = item
+  const passo = produto.tamanhoEmbalagem > 0 ? produto.tamanhoEmbalagem : 1
+  const custoItem =
+    produto.precoMedio !== undefined && produto.tamanhoEmbalagem > 0
+      ? (quantidade * produto.precoMedio) / produto.tamanhoEmbalagem
+      : null
 
   return (
     <Cartao className="flex items-start gap-2">
-      <label className="flex h-11 w-11 shrink-0 -m-2 items-center justify-center">
+      <label className="-m-2 flex h-11 w-11 shrink-0 items-center justify-center">
         <input
           type="checkbox"
           checked={selecionado}
@@ -212,16 +258,15 @@ function ItemListaDeComprasCard({
           className="h-5 w-5 accent-primary"
         />
       </label>
-      <div className="flex flex-1 flex-col gap-2">
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
         <div>
-          <p className="font-body text-sm font-bold text-text">{produto.nome}</p>
+          <p className="truncate font-body text-sm font-bold text-text">{produto.nome}</p>
           <p className="mt-0.5 font-body text-xs text-text-muted">
             {produto.categoria}
-            {produto.precoMedio !== undefined &&
-              ` · ${formatarMoeda((quantidade * produto.precoMedio) / produto.tamanhoEmbalagem)}`}
+            {custoItem !== null && ` · ${formatarMoeda(custoItem)}`}
           </p>
         </div>
-        <Contador valor={quantidade} unidade={produto.unidade} onAlterar={onAlterarQuantidade} />
+        <Contador valor={quantidade} passo={passo} min={passo} unidade={produto.unidade} onAlterar={onAlterarQuantidade} />
       </div>
     </Cartao>
   )

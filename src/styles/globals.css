@@ -74,6 +74,8 @@
 @layer base {
   html {
     color-scheme: light;
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
   }
 
   html.dark {
@@ -83,6 +85,15 @@
   body {
     @apply bg-bg font-body antialiased;
     color: var(--text-corpo);
+    overscroll-behavior-y: none;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  [role='button'] {
+    touch-action: manipulation;
   }
 
   h1,
@@ -98,6 +109,15 @@
   * {
     @apply border-border;
   }
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

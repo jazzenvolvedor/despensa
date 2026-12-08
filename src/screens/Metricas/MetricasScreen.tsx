@@ -1,6 +1,10 @@
 import { useMemo } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Botao } from '@/components/ui/Botao'
 import { Cartao } from '@/components/ui/Cartao'
+import { EstadoVazio } from '@/components/ui/EstadoVazio'
+import { useDataAtual } from '@/hooks/useDataAtual'
 import { useProdutosComputados, type ProdutoComPrevisao } from '@/hooks/useProdutosComputados'
 import { calcularAcuraciaPrevisao } from '@/lib/acuracia'
 import { formatarMoeda, formatarNumero } from '@/lib/format'
@@ -14,6 +18,8 @@ interface ItemRanking {
 
 export default function MetricasScreen() {
   const itens = useProdutosComputados()
+  const hoje = useDataAtual()
+  const navigate = useNavigate()
   const produtos = useDespensaStore((s) => s.produtos)
   const eventos = useDespensaStore((s) => s.eventos)
   const ciclos = useDespensaStore((s) => s.ciclos)
@@ -37,7 +43,10 @@ export default function MetricasScreen() {
     return itens
       .map((item) => ({
         item,
-        giro: item.previsao.consumoDiario.valor !== null ? (item.previsao.consumoDiario.valor * 30) / item.produto.tamanhoEmbalagem : null,
+        giro:
+          item.previsao.consumoDiario.valor !== null && item.produto.tamanhoEmbalagem > 0
+            ? (item.previsao.consumoDiario.valor * 30) / item.produto.tamanhoEmbalagem
+            : null,
       }))
       .filter((x): x is { item: ProdutoComPrevisao; giro: number } => x.giro !== null)
       .sort((a, b) => b.giro - a.giro)
@@ -57,23 +66,37 @@ export default function MetricasScreen() {
   }, [itens])
 
   const desperdicio30Dias = useMemo(() => {
-    const limite = new Date()
+    const limite = new Date(hoje)
     limite.setDate(limite.getDate() - 30)
     let total = 0
     for (const evento of Object.values(eventos)) {
       if (evento.tipo !== 'descarte' && evento.tipo !== 'vencido') continue
       if (new Date(evento.data) < limite) continue
       const produto = produtos[evento.produtoId]
-      if (!produto?.precoMedio) continue
+      if (!produto?.precoMedio || produto.tamanhoEmbalagem <= 0) continue
       total += evento.quantidade * (produto.precoMedio / produto.tamanhoEmbalagem)
     }
     return total
-  }, [eventos, produtos])
+  }, [eventos, produtos, hoje])
 
   const acuracia = useMemo(
     () => calcularAcuraciaPrevisao(Object.values(produtos), Object.values(eventos), Object.values(ciclos), Object.values(compras)),
     [produtos, eventos, ciclos, compras],
   )
+
+  if (itens.length === 0) {
+    return (
+      <EstadoVazio
+        titulo="Sem métricas ainda"
+        descricao="Cadastre seus produtos e registre usos ou compras para acompanhar custos, giro e acurácia."
+        acao={
+          <Botao onClick={() => navigate('/estoque')} className="mt-2">
+            Ir para o estoque
+          </Botao>
+        }
+      />
+    )
+  }
 
   return (
     <div className="flex flex-col gap-4 p-4 pb-8">
@@ -115,29 +138,35 @@ export default function MetricasScreen() {
 
       <Cartao>
         <p className="mb-3 font-body text-sm font-bold text-text">Top produtos por custo mensal</p>
-        <RankingLista itens={topPorCusto} />
+        <RankingLista itens={topPorCusto} onAbrir={(produtoId) => navigate(`/produto/${produtoId}`)} />
       </Cartao>
 
       <Cartao>
         <p className="mb-3 font-body text-sm font-bold text-text">Top produtos por giro</p>
-        <RankingLista itens={topPorGiro} />
+        <RankingLista itens={topPorGiro} onAbrir={(produtoId) => navigate(`/produto/${produtoId}`)} />
       </Cartao>
     </div>
   )
 }
 
-function RankingLista({ itens }: { itens: ItemRanking[] }) {
+function RankingLista({ itens, onAbrir }: { itens: ItemRanking[]; onAbrir: (id: string) => void }) {
   if (itens.length === 0) return <p className="font-body text-xs text-text-muted">Sem dados suficientes ainda.</p>
 
   return (
-    <ol className="flex flex-col gap-2">
+    <ol className="flex flex-col gap-1">
       {itens.map((item, indice) => (
-        <li key={item.id} className="flex items-center justify-between gap-2 font-body text-sm text-text">
-          <span className="truncate">
-            <span className="mr-2 font-mono text-xs text-text-muted">{indice + 1}</span>
-            {item.nome}
-          </span>
-          <span className="shrink-0 font-mono text-xs tabular-nums text-text-muted">{item.valor}</span>
+        <li key={item.id}>
+          <button
+            type="button"
+            onClick={() => onAbrir(item.id)}
+            className="flex min-h-10 w-full items-center justify-between gap-2 rounded-button px-1 text-left font-body text-sm text-text active:bg-surface-alt"
+          >
+            <span className="truncate">
+              <span className="mr-2 font-mono text-xs text-text-muted">{indice + 1}</span>
+              {item.nome}
+            </span>
+            <span className="shrink-0 font-mono text-xs tabular-nums text-text-muted">{item.valor}</span>
+          </button>
         </li>
       ))}
     </ol>

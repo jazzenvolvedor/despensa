@@ -39,5 +39,6 @@ export async function gerarCsvHistorico(): Promise<string> {
     )
   }
 
-  return linhas.join('\n')
+  // BOM UTF-8 para abrir com acentuação correta no Excel e Planilhas
+  return `\uFEFF${linhas.join('\n')}`
 }

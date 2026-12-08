@@ -9,21 +9,27 @@ const estilosPorTipo: Record<TipoToast, string> = {
 
 export function ToastContainer() {
   const toasts = useUiStore((s) => s.toasts)
+  const removerToast = useUiStore((s) => s.removerToast)
   if (toasts.length === 0) return null
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(3.5rem_+_env(safe-area-inset-bottom)_+_1rem)] z-50 flex flex-col items-center gap-2 px-4">
+    <div
+      aria-live="polite"
+      className="pointer-events-none fixed inset-x-0 top-[calc(3.75rem+env(safe-area-inset-top))] z-50 flex flex-col items-center gap-2 px-4"
+    >
       {toasts.map((toast) => (
-        <div
+        <button
           key={toast.id}
+          type="button"
           role="status"
+          onClick={() => removerToast(toast.id)}
           className={cn(
-            'pointer-events-auto rounded-button border bg-surface px-4 py-3 font-body text-sm shadow-pink',
+            'pointer-events-auto max-w-sm rounded-button border bg-surface px-4 py-2.5 font-body text-sm font-bold shadow-pink',
             estilosPorTipo[toast.tipo],
           )}
         >
           {toast.mensagem}
-        </div>
+        </button>
       ))}
     </div>
   )

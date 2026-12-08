@@ -20,7 +20,7 @@ export function Selecao({ valor, onAlterar, opcoes, rotulo, className }: Selecao
       <select
         value={valor}
         onChange={(e) => onAlterar(e.target.value)}
-        className="h-11 rounded-button border border-border bg-surface px-3 font-body text-sm text-text"
+        className="h-11 rounded-button border border-border bg-surface px-3 font-body text-base text-text sm:text-sm"
       >
         {opcoes.map((opcao) => (
           <option key={opcao.valor} value={opcao.valor}>

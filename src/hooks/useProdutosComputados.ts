@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { useDataAtual } from '@/hooks/useDataAtual'
 import { calcularPrevisaoProduto, ordenarProdutosPorAtencao } from '@/lib/metrics'
 import { useConfigStore } from '@/store/useConfigStore'
 import { useDespensaStore } from '@/store/useDespensaStore'
@@ -14,6 +15,7 @@ export interface ProdutoComPrevisao {
 export function useProdutosComputados(opts: { incluirArquivados?: boolean } = {}): ProdutoComPrevisao[] {
   const { incluirArquivados = false } = opts
 
+  const hoje = useDataAtual()
   const produtos = useDespensaStore((s) => s.produtos)
   const eventos = useDespensaStore((s) => s.eventos)
   const lotes = useDespensaStore((s) => s.lotes)
@@ -30,7 +32,6 @@ export function useProdutosComputados(opts: { incluirArquivados?: boolean } = {}
     const listaCompras = Object.values(compras)
     const listaCiclos = Object.values(ciclos)
     const config = { leadTimeDias, diasDeSeguranca, horizonteCompra }
-    const hoje = new Date()
 
     const itens: ProdutoComPrevisao[] = Object.values(produtos)
       .filter((produto) => incluirArquivados || !produto.arquivado)
@@ -50,5 +51,5 @@ export function useProdutosComputados(opts: { incluirArquivados?: boolean } = {}
     const porProdutoId = new Map(itens.map((item) => [item.produto.id, item]))
     const previsoesOrdenadas = ordenarProdutosPorAtencao(itens.map((item) => item.previsao))
     return previsoesOrdenadas.map((previsao) => porProdutoId.get(previsao.produtoId) as ProdutoComPrevisao)
-  }, [produtos, eventos, lotes, compras, ciclos, leadTimeDias, diasDeSeguranca, horizonteCompra, incluirArquivados])
+  }, [produtos, eventos, lotes, compras, ciclos, leadTimeDias, diasDeSeguranca, horizonteCompra, incluirArquivados, hoje])
 }

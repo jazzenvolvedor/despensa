@@ -1,11 +1,14 @@
 import { useRef, useState, type ChangeEvent } from 'react'
 import { Botao } from '@/components/ui/Botao'
 import { Cartao } from '@/components/ui/Cartao'
+import { ConfirmModal } from '@/components/ui/ConfirmModal'
 import { Contador } from '@/components/ui/Contador'
+import { useOnlineStatus } from '@/hooks/useOnlineStatus'
 import { baixarArquivo, exportarBackup, importarBackup } from '@/lib/backup'
 import { gerarCsvHistorico } from '@/lib/csv'
 import { useConfigStore, type Tema } from '@/store/useConfigStore'
 import { useDespensaStore } from '@/store/useDespensaStore'
+import { usePwaStore } from '@/store/usePwaStore'
 import { useUiStore } from '@/store/useUiStore'
 
 const OPCOES_TEMA: { valor: Tema; rotulo: string }[] = [
@@ -35,8 +38,20 @@ export default function AjustesScreen() {
   const apagarTodosOsDados = useDespensaStore((s) => s.apagarTodosOsDados)
   const mostrarToast = useUiStore((s) => s.mostrarToast)
 
+  const online = useOnlineStatus()
+  const eventoInstalacao = usePwaStore((s) => s.eventoInstalacao)
+  const instalado = usePwaStore((s) => s.instalado)
+  const ehIosSafari = usePwaStore((s) => s.ehIosSafari)
+  const precisaAtualizar = usePwaStore((s) => s.precisaAtualizar)
+  const prontoOffline = usePwaStore((s) => s.prontoOffline)
+  const armazenamentoPersistente = usePwaStore((s) => s.armazenamentoPersistente)
+  const acaoAtualizar = usePwaStore((s) => s.acaoAtualizar)
+  const instalarApp = usePwaStore((s) => s.instalarApp)
+
   const [novaCategoria, setNovaCategoria] = useState('')
   const [novoLocal, setNovoLocal] = useState('')
+  const [confirmarApagarAberto, setConfirmarApagarAberto] = useState(false)
+  const [arquivoImportacaoPendente, setArquivoImportacaoPendente] = useState<File | null>(null)
   const inputArquivoRef = useRef<HTMLInputElement>(null)
 
   async function aoExportarBackup() {
@@ -49,12 +64,8 @@ export default function AjustesScreen() {
     mostrarToast('Backup exportado')
   }
 
-  async function aoApagarTudo() {
-    const confirmado = window.confirm(
-      'Apagar todos os produtos e todo o histórico deste dispositivo? Essa ação não pode ser desfeita.',
-    )
-    if (!confirmado) return
-
+  async function aoConfirmarApagarTudo() {
+    setConfirmarApagarAberto(false)
     await apagarTodosOsDados()
     mostrarToast('Dados apagados')
   }
@@ -65,13 +76,17 @@ export default function AjustesScreen() {
     mostrarToast('Histórico exportado')
   }
 
-  async function aoSelecionarArquivoImportacao(e: ChangeEvent<HTMLInputElement>) {
+  function aoSelecionarArquivoImportacao(e: ChangeEvent<HTMLInputElement>) {
     const arquivo = e.target.files?.[0]
     e.target.value = ''
     if (!arquivo) return
+    setArquivoImportacaoPendente(arquivo)
+  }
 
-    const confirmado = window.confirm('Importar este backup substitui todos os dados atuais do app. Continuar?')
-    if (!confirmado) return
+  async function aoConfirmarImportacao() {
+    const arquivo = arquivoImportacaoPendente
+    setArquivoImportacaoPendente(null)
+    if (!arquivo) return
 
     try {
       await importarBackup(arquivo)
@@ -98,11 +113,56 @@ export default function AjustesScreen() {
 
   return (
     <div className="flex flex-col gap-4 p-4 pb-8">
+      <Cartao className="flex flex-col gap-3">
+        <p className="font-body text-sm font-bold text-text">Aplicativo e offline</p>
+        <ul className="flex flex-col gap-1.5 font-body text-xs text-text-muted">
+          <li>
+            Modo: <strong className="text-text">{instalado ? 'Instalado como aplicativo' : 'Aberto no navegador'}</strong>
+          </li>
+          <li>
+            Conexão:{' '}
+            <strong className="text-text">
+              {online ? (prontoOffline ? 'Online · pronto para uso offline' : 'Online') : 'Offline · funcionando localmente'}
+            </strong>
+          </li>
+          {armazenamentoPersistente !== null && (
+            <li>
+              Armazenamento local:{' '}
+              <strong className="text-text">
+                {armazenamentoPersistente ? 'Protegido no dispositivo' : 'Salvo no dispositivo'}
+              </strong>
+            </li>
+          )}
+        </ul>
+
+        {eventoInstalacao && !instalado && (
+          <Botao onClick={() => instalarApp()}>Instalar na tela inicial</Botao>
+        )}
+
+        {ehIosSafari && !instalado && (
+          <p className="rounded-button bg-surface-alt p-3 font-body text-xs text-text-corpo">
+            Para instalar no iPhone ou iPad: toque no botão <strong>Compartilhar</strong> do Safari e escolha{' '}
+            <strong>Adicionar à Tela de Início</strong>.
+          </p>
+        )}
+
+        {precisaAtualizar && acaoAtualizar && (
+          <Botao variante="secondary" onClick={() => acaoAtualizar()}>
+            Atualizar aplicativo
+          </Botao>
+        )}
+      </Cartao>
+
       <Cartao className="flex flex-col gap-4">
         <p className="font-body text-sm font-bold text-text">Previsão</p>
         <CampoNumerico rotulo="Lead time (dias até a compra chegar)" valor={leadTimeDias} onAlterar={definirLeadTimeDias} />
         <CampoNumerico rotulo="Dias de segurança" valor={diasDeSeguranca} onAlterar={definirDiasDeSeguranca} />
-        <CampoNumerico rotulo="Horizonte da lista de compras" valor={horizonteCompra} onAlterar={definirHorizonteCompra} />
+        <CampoNumerico
+          rotulo="Horizonte da lista de compras"
+          valor={horizonteCompra}
+          min={1}
+          onAlterar={definirHorizonteCompra}
+        />
       </Cartao>
 
       <Cartao className="flex flex-col gap-3">
@@ -124,7 +184,12 @@ export default function AjustesScreen() {
       <Cartao className="flex flex-col gap-3">
         <p className="font-body text-sm font-bold text-text">Categorias</p>
         <ListaEditavel itens={categorias} onRemover={removerCategoria} />
-        <FormularioAdicionar valor={novaCategoria} onAlterar={setNovaCategoria} onAdicionar={aoAdicionarCategoria} placeholder="Nova categoria" />
+        <FormularioAdicionar
+          valor={novaCategoria}
+          onAlterar={setNovaCategoria}
+          onAdicionar={aoAdicionarCategoria}
+          placeholder="Nova categoria"
+        />
       </Cartao>
 
       <Cartao className="flex flex-col gap-3">
@@ -144,7 +209,7 @@ export default function AjustesScreen() {
         <input
           ref={inputArquivoRef}
           type="file"
-          accept="application/json"
+          accept=".json,application/json"
           className="hidden"
           onChange={aoSelecionarArquivoImportacao}
         />
@@ -159,19 +224,48 @@ export default function AjustesScreen() {
           Apaga todos os produtos, lotes, compras e histórico deste dispositivo. Suas categorias, locais e preferências
           continuam. Não dá para desfazer — exporte um backup antes se quiser guardar.
         </p>
-        <Botao variante="danger" onClick={aoApagarTudo}>
+        <Botao variante="danger" onClick={() => setConfirmarApagarAberto(true)}>
           Apagar todos os dados
         </Botao>
       </Cartao>
+
+      <ConfirmModal
+        aberto={arquivoImportacaoPendente !== null}
+        titulo="Importar backup?"
+        descricao="Importar este backup substitui todos os produtos, lotes e históricos atuais deste dispositivo."
+        rotuloConfirmar="Importar"
+        varianteConfirmar="primary"
+        onConfirmar={aoConfirmarImportacao}
+        onCancelar={() => setArquivoImportacaoPendente(null)}
+      />
+
+      <ConfirmModal
+        aberto={confirmarApagarAberto}
+        titulo="Apagar todos os dados?"
+        descricao="Todos os produtos, lotes, compras e histórico serão apagados deste dispositivo. Essa ação não pode ser desfeita."
+        rotuloConfirmar="Apagar tudo"
+        onConfirmar={aoConfirmarApagarTudo}
+        onCancelar={() => setConfirmarApagarAberto(false)}
+      />
     </div>
   )
 }
 
-function CampoNumerico({ rotulo, valor, onAlterar }: { rotulo: string; valor: number; onAlterar: (valor: number) => void }) {
+function CampoNumerico({
+  rotulo,
+  valor,
+  min = 0,
+  onAlterar,
+}: {
+  rotulo: string
+  valor: number
+  min?: number
+  onAlterar: (valor: number) => void
+}) {
   return (
     <div className="flex items-center justify-between gap-3">
       <label className="font-body text-sm text-text-muted">{rotulo}</label>
-      <Contador valor={valor} unidade="dias" onAlterar={onAlterar} />
+      <Contador valor={valor} min={min} unidade="dias" onAlterar={onAlterar} />
     </div>
   )
 }
@@ -219,7 +313,7 @@ function FormularioAdicionar({ valor, onAlterar, onAdicionar, placeholder }: For
           if (e.key === 'Enter') onAdicionar()
         }}
         placeholder={placeholder}
-        className="h-11 flex-1 rounded-button border border-border bg-surface px-3 font-body text-sm text-text placeholder:text-text-muted"
+        className="h-11 flex-1 rounded-button border border-border bg-surface px-3 font-body text-base text-text placeholder:text-text-muted sm:text-sm"
       />
       <Botao tamanho="sm" onClick={onAdicionar}>
         Adicionar

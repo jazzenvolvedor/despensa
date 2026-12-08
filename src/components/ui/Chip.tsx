@@ -40,7 +40,7 @@ export function ChipSelecionavel({ selecionado = false, className, children, ...
       type="button"
       aria-pressed={selecionado}
       className={cn(
-        'inline-flex min-h-11 items-center gap-1 rounded-chip border px-3 py-1 font-body text-xs font-bold transition-colors',
+        'inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap rounded-chip border px-3 py-1 font-body text-xs font-bold transition-colors active:opacity-80',
         selecionado ? 'border-primary bg-primary-soft text-primary-texto' : 'border-border bg-surface text-text-muted',
         className,
       )}

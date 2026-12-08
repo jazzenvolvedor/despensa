@@ -7,26 +7,42 @@ import { CampoDeBusca } from '@/components/ui/CampoDeBusca'
 import { Cartao } from '@/components/ui/Cartao'
 import { ChipSelecionavel } from '@/components/ui/Chip'
 import { EstadoVazio } from '@/components/ui/EstadoVazio'
+import { useDataAtual } from '@/hooks/useDataAtual'
 import { useProdutosComputados, type ProdutoComPrevisao } from '@/hooks/useProdutosComputados'
+import { cn } from '@/lib/cn'
+import { textoValidade } from '@/lib/copy'
 import { formatarData, formatarNumero } from '@/lib/format'
-import { diasAteVencerMaisProximo } from '@/lib/metrics'
+import { diasAteVencer, diasAteVencerMaisProximo } from '@/lib/metrics'
 import { useConfigStore } from '@/store/useConfigStore'
-import { useDespensaStore } from '@/store/useDespensaStore'
+import { ordenarLotesFefo, useDespensaStore } from '@/store/useDespensaStore'
 
 type Visualizacao = 'lista' | 'local'
 
 export default function EstoqueScreen() {
-  const itens = useProdutosComputados()
+  const todos = useProdutosComputados({ incluirArquivados: true })
+  const itens = useMemo(() => todos.filter((i) => !i.produto.arquivado), [todos])
+  const arquivados = useMemo(() => todos.filter((i) => i.produto.arquivado), [todos])
+
   const categorias = useConfigStore((s) => s.categorias)
   const locais = useConfigStore((s) => s.locais)
   const lotes = useDespensaStore((s) => s.lotes)
+  const hoje = useDataAtual()
   const navigate = useNavigate()
 
   const [busca, setBusca] = useState('')
   const [categoriaFiltro, setCategoriaFiltro] = useState<string | null>(null)
   const [localFiltro, setLocalFiltro] = useState<string | null>(null)
   const [visualizacao, setVisualizacao] = useState<Visualizacao>('lista')
+  const [mostrarArquivados, setMostrarArquivados] = useState(false)
   const [formularioAberto, setFormularioAberto] = useState(false)
+
+  const temFiltroAtivo = busca.trim() !== '' || categoriaFiltro !== null || localFiltro !== null
+
+  function limparFiltros() {
+    setBusca('')
+    setCategoriaFiltro(null)
+    setLocalFiltro(null)
+  }
 
   const filtrados = useMemo(() => {
     const termo = busca.trim().toLowerCase()
@@ -54,7 +70,7 @@ export default function EstoqueScreen() {
     <div className="flex flex-col gap-4 p-4">
       <CampoDeBusca valor={busca} onAlterar={setBusca} />
 
-      <div className="flex gap-2 overflow-x-auto pb-1">
+      <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
         <ChipSelecionavel selecionado={categoriaFiltro === null} onClick={() => setCategoriaFiltro(null)}>
           Todas
         </ChipSelecionavel>
@@ -69,7 +85,7 @@ export default function EstoqueScreen() {
         ))}
       </div>
 
-      <div className="flex gap-2 overflow-x-auto pb-1">
+      <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
         <ChipSelecionavel selecionado={localFiltro === null} onClick={() => setLocalFiltro(null)}>
           Todos os locais
         </ChipSelecionavel>
@@ -84,13 +100,20 @@ export default function EstoqueScreen() {
         ))}
       </div>
 
-      <div className="flex gap-2">
-        <Botao tamanho="sm" variante={visualizacao === 'lista' ? 'primary' : 'secondary'} onClick={() => setVisualizacao('lista')}>
-          Lista
-        </Botao>
-        <Botao tamanho="sm" variante={visualizacao === 'local' ? 'primary' : 'secondary'} onClick={() => setVisualizacao('local')}>
-          Por local
-        </Botao>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex gap-2">
+          <Botao tamanho="sm" variante={visualizacao === 'lista' ? 'primary' : 'secondary'} onClick={() => setVisualizacao('lista')}>
+            Lista
+          </Botao>
+          <Botao tamanho="sm" variante={visualizacao === 'local' ? 'primary' : 'secondary'} onClick={() => setVisualizacao('local')}>
+            Por local
+          </Botao>
+        </div>
+        {itens.length > 0 && (
+          <span className="font-mono text-xs tabular-nums text-text-muted">
+            {filtrados.length} {filtrados.length === 1 ? 'item' : 'itens'}
+          </span>
+        )}
       </div>
 
       {itens.length === 0 ? (
@@ -108,6 +131,13 @@ export default function EstoqueScreen() {
           titulo="Nada por aqui"
           descricao="Ajuste a busca ou os filtros para encontrar o que procura."
           mascote={false}
+          acao={
+            temFiltroAtivo ? (
+              <Botao variante="secondary" tamanho="sm" onClick={limparFiltros}>
+                Limpar filtros
+              </Botao>
+            ) : undefined
+          }
         />
       ) : (
         <div className="flex flex-col gap-5">
@@ -120,6 +150,7 @@ export default function EstoqueScreen() {
                     key={item.produto.id}
                     item={item}
                     lotes={lotes}
+                    hoje={hoje}
                     onAbrir={() => navigate(`/produto/${item.produto.id}`)}
                   />
                 ))}
@@ -129,11 +160,37 @@ export default function EstoqueScreen() {
         </div>
       )}
 
+      {arquivados.length > 0 && (
+        <section className="mt-2 flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={() => setMostrarArquivados((v) => !v)}
+            className="flex min-h-11 items-center justify-between rounded-button px-1 font-body text-xs font-bold text-text-muted"
+          >
+            <span>Arquivados ({arquivados.length})</span>
+            <span>{mostrarArquivados ? 'Ocultar' : 'Mostrar'}</span>
+          </button>
+          {mostrarArquivados && (
+            <div className="flex flex-col gap-2 opacity-75">
+              {arquivados.map((item) => (
+                <ItemEstoque
+                  key={item.produto.id}
+                  item={item}
+                  lotes={lotes}
+                  hoje={hoje}
+                  onAbrir={() => navigate(`/produto/${item.produto.id}`)}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
       <button
         type="button"
         aria-label="Novo produto"
         onClick={() => setFormularioAberto(true)}
-        className="fixed right-4 bottom-[calc(3.5rem_+_env(safe-area-inset-bottom)_+_1rem)] z-10 flex h-14 w-14 items-center justify-center rounded-full bg-primary-texto text-2xl text-surface shadow-pink"
+        className="fixed right-4 bottom-[calc(3.5rem+env(safe-area-inset-bottom)+1rem)] z-10 flex h-14 w-14 items-center justify-center rounded-full bg-primary-texto text-2xl text-surface shadow-pink transition-transform active:scale-95 sm:right-[max(1rem,calc(50%-16rem+1rem))]"
       >
         +
       </button>
@@ -146,27 +203,20 @@ export default function EstoqueScreen() {
 interface ItemEstoqueProps {
   item: ProdutoComPrevisao
   lotes: ReturnType<typeof useDespensaStore.getState>['lotes']
+  hoje: Date
   onAbrir: () => void
 }
 
-function ItemEstoque({ item, lotes, onAbrir }: ItemEstoqueProps) {
+function ItemEstoque({ item, lotes, hoje, onAbrir }: ItemEstoqueProps) {
   const { produto, previsao } = item
 
   // ordenadas pela validade mais próxima — o que vence antes aparece primeiro
   const lotesDoProduto = useMemo(
-    () =>
-      Object.values(lotes)
-        .filter((l) => l.produtoId === produto.id)
-        .sort((a, b) => {
-          if (a.validade && b.validade) return a.validade.localeCompare(b.validade)
-          if (a.validade) return -1
-          if (b.validade) return 1
-          return 0
-        }),
+    () => ordenarLotesFefo(Object.values(lotes).filter((l) => l.produtoId === produto.id)),
     [lotes, produto.id],
   )
 
-  const proximaValidadeDias = diasAteVencerMaisProximo(lotesDoProduto, new Date())
+  const proximaValidadeDias = diasAteVencerMaisProximo(lotesDoProduto, hoje)
 
   return (
     <Cartao
@@ -174,9 +224,12 @@ function ItemEstoque({ item, lotes, onAbrir }: ItemEstoqueProps) {
       tabIndex={0}
       onClick={onAbrir}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') onAbrir()
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          onAbrir()
+        }
       }}
-      className="flex cursor-pointer flex-col gap-2"
+      className="flex cursor-pointer flex-col gap-2 transition-transform active:scale-[0.99]"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
@@ -188,21 +241,29 @@ function ItemEstoque({ item, lotes, onAbrir }: ItemEstoqueProps) {
 
       {lotesDoProduto.length > 0 ? (
         <ul className="flex flex-col gap-1">
-          {lotesDoProduto.map((lote) => (
-            <li key={lote.id} className="flex items-center justify-between gap-2">
-              <span className="truncate font-body text-sm text-text">
-                {lote.marca ?? 'Sem marca'}
-                <span className="ml-2 font-mono text-xs tabular-nums text-text-muted">
-                  {formatarNumero(lote.quantidade)} {produto.unidade}
+          {lotesDoProduto.map((lote) => {
+            const dias = lote.validade ? diasAteVencer(lote.validade, hoje) : null
+            return (
+              <li key={lote.id} className="flex items-center justify-between gap-2">
+                <span className="truncate font-body text-sm text-text">
+                  {lote.marca ?? 'Sem marca'}
+                  <span className="ml-2 font-mono text-xs tabular-nums text-text-muted">
+                    {formatarNumero(lote.quantidade)} {produto.unidade}
+                  </span>
                 </span>
-              </span>
-              {lote.validade && (
-                <span className="shrink-0 font-mono text-xs tabular-nums text-text-muted">
-                  Vence {formatarData(lote.validade)}
-                </span>
-              )}
-            </li>
-          ))}
+                {lote.validade && dias !== null && (
+                  <span
+                    className={cn(
+                      'shrink-0 font-mono text-xs tabular-nums',
+                      dias <= 3 ? 'font-bold text-danger-texto' : dias <= 10 ? 'text-warn-texto' : 'text-text-muted',
+                    )}
+                  >
+                    {dias < 0 ? textoValidade(dias) : `Vence ${formatarData(lote.validade)}`}
+                  </span>
+                )}
+              </li>
+            )
+          })}
         </ul>
       ) : (
         <div className="flex items-center justify-between gap-2">
@@ -210,8 +271,17 @@ function ItemEstoque({ item, lotes, onAbrir }: ItemEstoqueProps) {
             {formatarNumero(produto.quantidadeAtual)} {produto.unidade}
           </span>
           {proximaValidadeDias !== null && (
-            <span className="font-mono text-xs tabular-nums text-text-muted">
-              Vence {proximaValidadeDias <= 0 ? 'hoje' : `em ${proximaValidadeDias} dias`}
+            <span
+              className={cn(
+                'font-mono text-xs tabular-nums',
+                proximaValidadeDias <= 3
+                  ? 'font-bold text-danger-texto'
+                  : proximaValidadeDias <= 10
+                    ? 'text-warn-texto'
+                    : 'text-text-muted',
+              )}
+            >
+              {textoValidade(proximaValidadeDias)}
             </span>
           )}
         </div>

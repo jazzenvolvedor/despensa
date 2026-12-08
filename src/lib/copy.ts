@@ -15,6 +15,15 @@ export const ROTULO_CONFIANCA: Record<Confianca, string> = {
   aprendendo: 'Aprendendo',
 }
 
+/** Texto amigável de validade para um lote (lida com vencidos, hoje, amanhã e futuro). */
+export function textoValidade(dias: number): string {
+  if (dias < -1) return `Venceu há ${Math.abs(dias)} dias`
+  if (dias === -1) return 'Venceu ontem'
+  if (dias === 0) return 'Vence hoje'
+  if (dias === 1) return 'Vence em 1 dia'
+  return `Vence em ${dias} dias`
+}
+
 /**
  * Frase curta no tom direto do spec: "Acaba em 2 dias", "Acaba em 9 dias —
  * hora de comprar", "Registre mais alguns usos para eu prever a duração".
@@ -31,9 +40,8 @@ export function fraseDePrevisao(previsao: PrevisaoProduto, diasAteVencerLoteMais
     diasAteVencerLoteMaisProximo !== null && (coberturaDias === null || diasAteVencerLoteMaisProximo < coberturaDias)
 
   if (loteEhOMotivo) {
-    const dias = Math.max(0, diasAteVencerLoteMaisProximo)
-    const textoDias = dias === 0 ? 'hoje' : dias === 1 ? 'em 1 dia' : `em ${dias} dias`
-    return previsao.estado === 'critico' ? `Vence ${textoDias}` : `Vence ${textoDias} — hora de comprar`
+    const base = textoValidade(diasAteVencerLoteMaisProximo)
+    return previsao.estado === 'critico' ? base : `${base} — hora de comprar`
   }
 
   if (previsao.confianca === 'aprendendo') return 'Registre mais alguns usos para eu prever a duração'
